@@ -1,6 +1,9 @@
 // Browser integration tests. Use the development server for Three's GPU resource counters.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { PerspectiveCamera, Vector3, MathUtils } from 'three'
+import { framing } from '../src/city/real/camera.js'
+import { SKYTREE } from '../src/city/real/skytree.js'
 import { fixClock, fixtureRoutes } from './shots.mjs'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
@@ -51,6 +54,28 @@ async function swipe(page, x, y, dx, dy) {
   }
 }
 
+async function checkTokyoCredit(page, width, height) {
+  const credit = page.locator('.credit a[href="https://www.mlit.go.jp/plateau/"]')
+  assert.equal(await credit.innerText(), 'PLATEAU')
+  const rects = await page.evaluate(() => {
+    const range = document.createRange()
+    range.selectNodeContents(document.querySelector('.credit'))
+    return [...range.getClientRects(), document.querySelector('.cities').getBoundingClientRect()].map(r => r.toJSON())
+  })
+  const { at, fov, bearing, elevation, distance } = framing('tokyo', width / height)
+  const camera = new PerspectiveCamera(fov, width / height, 35, 120000)
+  const focus = new Vector3(at[0], at[1], -at[2])
+  for (const yaw of [-1.65, 0, 1.65]) for (const pitch of [-0.18, 0.18]) {
+    camera.position.setFromSphericalCoords(distance, MathUtils.degToRad(90 - elevation - pitch), -MathUtils.degToRad(bearing + yaw)).add(focus)
+    camera.lookAt(focus)
+    camera.updateMatrixWorld()
+    const tip = new Vector3(SKYTREE[0], 634, SKYTREE[1]).project(camera)
+    const x = width * (1 + tip.x) / 2
+    const y = height * (1 - tip.y) / 2
+    assert.ok(!rects.some(r => r.left < x + 3 && r.right > x - 3 && r.top < y + 3 && r.bottom > y - 3), `Skytree obscured at ${width} × ${height}`)
+  }
+}
+
 async function layout(page, width, height, name = 'New York') {
   await page.setViewportSize({ width, height })
   await page.waitForTimeout(350)
@@ -68,6 +93,7 @@ async function layout(page, width, height, name = 'New York') {
     return errors
   })
   assert.deepEqual(faults, [], 'overlap or overflow at ' + width + ' ' + JSON.stringify(faults))
+  if (name === 'Tokyo') await checkTokyoCredit(page, width, height)
   await page.locator('.wx-more').click()
   await page.waitForSelector('.wx-close:focus')
   assert.ok(await page.locator('.wx-panel').evaluate((p) => p.scrollTop === 0 && p.scrollWidth <= p.clientWidth + 1), 'panel at ' + width)
@@ -106,7 +132,7 @@ try {
   for (const key of ['textures', 'geometries']) if (memory[0][key]) assert.ok(memory[2][key] <= memory[0][key] + 1, key)
   await page.keyboard.press('ArrowLeft')
   await page.waitForFunction(() => location.hash === '#tokyo' && !document.querySelector('.is-veiled'))
-  for (const size of [[320, 568], [360, 740], [568, 320], [844, 390], [768, 1024], [931, 640], [1440, 900]]) await layout(page, ...size, 'Tokyo')
+  for (const size of [[320, 568], [360, 740], [390, 844], [540, 320], [568, 320], [667, 375], [844, 390], [768, 1024], [930, 760], [931, 640], [1180, 820], [1440, 900]]) await layout(page, ...size, 'Tokyo')
   await page.keyboard.press('ArrowRight')
   await page.waitForFunction(() => location.hash === '#new-york' && !document.querySelector('.is-veiled'))
   await page.close()
@@ -146,6 +172,10 @@ try {
   await travel.close()
   const fallback = await open('lite=1', { failure: true, city: 'tokyo' })
   await fallback.waitForSelector('.no-model')
+  await fallback.locator('.wx-more').click()
+  await fallback.waitForSelector('.wx-close:focus')
+  await fallback.keyboard.press('Escape')
+  await fallback.waitForSelector('.wx-more:focus')
   await select(fallback, 'Paris')
   await fallback.locator('.wx-more').click()
   await fallback.waitForSelector('.wx-panel')

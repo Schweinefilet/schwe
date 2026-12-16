@@ -722,6 +722,6 @@ await writeFile(new URL(`${CITY}-ground.png`, outDir), groundPng)
 
 const mb = (n) => `${(n / 1048576).toFixed(2)} MB`
 console.log(
-  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} surveyed (PLATEAU), ` : ''}${floors} from floors, ${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
+  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} from PLATEAU matcher, ` : ''}${floors} from floors, ${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
     `${vcount} vertices, ${idx.length / 3} triangles (${buildingTris} buildings); glb ${mb(glb.length)}, ground ${aw}x${ah} ${mb(groundPng.length)}`
 )

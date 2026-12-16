@@ -13,7 +13,7 @@ import { signSpill } from './newYork.js'
 import Precip from './Precip.jsx'
 import RealCity, { preloadCity } from './real/RealCity.jsx'
 
-// The studio: three plaster cities on a floor, one sun, one long lens. The lens rests on the selected
+// The studio: plaster cities on a floor, one sun, one long lens. The lens rests on the selected
 // city, drifting a few degrees either way; choosing another swings it there across bare floor while the
 // light turns into the other city's.
 

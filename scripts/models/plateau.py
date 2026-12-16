@@ -84,7 +84,7 @@ def match(rows):
 
 def write(name, value, count, total, bases):
     json.dump(value, open(os.path.join(data, name), 'w'))
-    print(f'{name}: {count} of {total} footprints matched, {bases} of them towers on a base, taken from their floors')
+    print(f'{name}: {count} of {total} footprints matched, {bases} of them using mapped floors above a low base')
 
 
 buildings = json.load(open(os.path.join(data, 'tokyo-buildings.json')))

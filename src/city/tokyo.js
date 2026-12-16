@@ -1,6 +1,9 @@
 import { buildingTops } from './solids.js'
 import { KIT_FRAG, KIT_HEADER, KIT_PLINTH, KIT_TRAFFIC } from './nightKit.js'
 
+const wardOffice = (x, y, z) =>
+  (Math.hypot(x + 139, z + 77) < 28 && y > 40) || (Math.hypot(x + 128, z + 43) < 16 && y > 80)
+
 // Peaks in metres east and south of the plinth centre. Reserve the upper bits for roads.
 export function classifyTokyo({ x, z, y, seed, lit, axis, cx, cz }) {
   const near = (a, b, r) => Math.hypot(x - a, z - b) < r
@@ -17,7 +20,7 @@ export function classifyTokyo({ x, z, y, seed, lit, axis, cx, cz }) {
   if (near(-207, -13, 14) && y > 90) flags = 2
   if (near(-242, 19, 12) && y > 40) flags = 3
   if (near(-185, 50, 14) && y > 90) flags = 4
-  if ((near(-139, -77, 28) && y > 40) || (near(-128, -43, 16) && y > 80)) flags = 5 // the ward office and the annexe that has its height
+  if (wardOffice(x, y, z)) flags = 5
   const commercial = near(-440, -140, 280) || near(700, 0, 320)
   const office = flags === 2 || flags === 5 || (flags !== 4 && (seed * 97) % 251 < (commercial ? 136 : y > 55 ? 95 : 36))
   return {
@@ -25,7 +28,13 @@ export function classifyTokyo({ x, z, y, seed, lit, axis, cx, cz }) {
     kind: [office ? 255 : 0, office ? (seed * 61) % 251 : seed % 4 === 0 ? 255 : 0, (seed * 23) % 251, (seed * 47) % 251],
   }
 }
-export const tokyoTops = (geometry, matrix) => buildingTops(geometry, matrix, classifyTokyo, { axes: true, lightsAbove: 60 })
+export function tokyoTops(geometry, matrix) {
+  const result = buildingTops(geometry, matrix, classifyTokyo, { axes: true, lightsAbove: 60 })
+  // Both modes replace these two solids. Only the round tower in sumida.js needs a roof light.
+  const peaks = result.peaks.filter(({ x, y, z }) => !wardOffice(x, y, z))
+  if (peaks.length !== result.peaks.length) peaks.push({ x: -156, y: 84.75, z: -77 })
+  return { ...result, peaks }
+}
 
 // Skytree after dark, for the workshop's pieces (architecture.js). The official schemes: Iki, a pale blue
 // shaft behind white steel; Miyabi, violet steel with gold; Nobori, vermilion with white. The fixtures stand

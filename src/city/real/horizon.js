@@ -4,7 +4,6 @@
 import { CLOUDS_GLSL } from './clouds.js'
 
 export const HORIZON = /* glsl */ `
-  uniform float uCloudContrast;
   uniform float uOpenSky; // 1: Tokyo, whose tower stands in a tall field of sky
   uniform vec4 uWeather; // cover, Paris, solar altitude (degrees), fog
   uniform vec3 uTrueSun;
@@ -91,7 +90,8 @@ export const HORIZON = /* glsl */ `
       // opposite a sun just gone.
       nightAir = mix(vec3(0.082,0.09,0.132),vec3(0.128,0.11,0.128),storm);
       rise = mix(rise,1.0-exp(-height*8.5),dark);
-      float belt = exp(-pow((height-0.1)/0.065,2.0))*opposite*(1.0-storm)*smoothstep(-8.0,-2.0,uWeather.z)*(1.0-smoothstep(-1.0,4.0,uWeather.z));
+      float offset = (height-0.1)/0.065;
+      float belt = exp(-offset*offset)*opposite*(1.0-storm)*smoothstep(-8.0,-2.0,uWeather.z)*(1.0-smoothstep(-1.0,4.0,uWeather.z));
       sky = mix(sky,vec3(0.6,0.4,0.5),belt*0.55);
     }
     sky = mix(sky, mix(nightAir,vec3(0.003,0.009,0.028)*(1.0+0.9*uOpenSky),rise),dark);
@@ -109,7 +109,6 @@ export const HORIZON = /* glsl */ `
     } else if (range > 30000.0 && height > 0.0) {
       vec2 p = vec2(atan(ray.x,ray.z),height*(4.6-3.0*height))*11.0 + uDrift;
       float layer = strata(p + 2.0*strata(p*0.5));
-      layer = mix(layer,0.55,(1.-uCloudContrast)*storm);
       float cloud = smoothstep(0.0,0.065,cover)*smoothstep(0.60-cover*0.35,0.76-cover*0.32,layer);
       float edge = smoothstep(0.3,0.78,layer);
       vec3 lit = mix(vec3(1.58,1.49,1.36),vec3(0.83,0.89,1.04),edge);

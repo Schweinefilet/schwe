@@ -39,6 +39,7 @@ test('Tokyo production GLB resolves the three tower parts, hall, offices and bot
   assert.deepEqual(landmarks.get(32), new Set(['-368,-12,9', '-506,191,9']))
   assert.equal(landmarks.get(1).size, 3)
   assert.equal(peaks.filter((p) => Math.hypot(p.x - 698, p.z + 5) < 25).length, 1)
+  assert.deepEqual(peaks.filter((p) => Math.hypot(p.x + 139, p.z + 65) < 40), [{ x: -156, y: 84.75, z: -77 }])
   assert.ok(Math.abs(peaks[0].y - 634) < 0.5)
   g.setAttribute('top', new BufferAttribute(tops, 2))
   g.setAttribute('kind', new BufferAttribute(kinds, 4, true))
