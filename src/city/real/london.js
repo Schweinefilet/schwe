@@ -17,7 +17,7 @@
 export const LONDON_FACADE = /* glsl */ `
   const vec3 STOCK = vec3(0.29, 0.24, 0.165);   // London stock brick, a century of soot on it
   const vec3 STOCK_CLEAN = vec3(0.4, 0.33, 0.22);
-  const vec3 RED_BRICK = vec3(0.29, 0.11, 0.07);
+  const vec3 RED_BRICK = vec3(0.23, 0.108, 0.074);
   const vec3 STUCCO = vec3(0.6, 0.58, 0.53);    // painted stucco, Belgravia and Pimlico
   const vec3 PORTLAND = vec3(0.6, 0.58, 0.52);  // Portland stone, rain-washed
   const vec3 ANSTON = vec3(0.5, 0.42, 0.3);     // Westminster's magnesian limestone
@@ -44,20 +44,43 @@ export const LONDON_FACADE = /* glsl */ `
   }
 
   // The landmarks, in the order of src/city/london.js's LANDMARKS.
+  float clockGlass(vec2 d) {
+    float r = length(d);
+    float a = atan(d.x, d.y+1e-6);
+    float hour = cos(a-uHour*0.523599);
+    float minute = cos(a-uHour*6.2831853);
+    float hands = max(smoothstep(0.96,0.99,hour)*step(r,1.95),smoothstep(0.98,0.999,minute)*step(r,2.8));
+    float chapter = smoothstep(2.1,2.43,r)*smoothstep(-0.6,0.0,cos(a*12.0));
+    return max(0.01,1.0-0.97*max(hands,chapter));
+  }
+
   Mat ldMonument(int lm, vec3 p, vec3 n, float seed, float u, float fu, float fy) {
     bool roof = n.y > 0.35;
     if (lm == 9 || lm == 10 || lm == 11) return glassOf(vec3(0.04, 0.05, 0.055), 0.08, 0.05);
-    if (lm == 1 || lm == 2) {
+    if (lm == 1 || lm == 2 || lm == 3) {
       // Westminster: honey limestone, cast-iron roofs, the Elizabeth Tower's spire gilded.
       if (roof) return mixMat(Mat(IRON_ROOF, 0.5, 0.3, 0.0), Mat(GILT, 0.3, 1.0, 0.0), lm == 1 && p.y > 80.0 ? 0.35 : 0.0);
-      float bays = pulse(u / 4.3, fu / 4.3, 0.6);
-      float lights = pulse(p.y / 6.2, fy / 6.2, 0.75);
-      vec3 stone = ANSTON * mix(0.83, 1.04, vnoise(vec2(u, p.y) / 9.0)) * (1.0 - 0.67 * lights * bays);
+      // Recessed lancets, dressed stone bands, tracery and dark joints.
+      float pitch = lm == 3 ? 5.7 : 4.3;
+      float height = lm == 3 ? 14.0 : 6.2;
+      vec2 uv = vec2(u / pitch, (p.y-1.0)/height);
+      vec2 fw = vec2(fu / pitch, fy / height);
+      vec2 bay = fract(uv);
+      float lancet = smoothstep(0.13,0.23,bay.y)*(1.0-smoothstep(0.87,0.97,bay.y+abs(bay.x-0.5)*0.62));
+      float recess = pulse(uv.x-0.14,fw.x,0.72)*lancet;
+      float bars = pulse(uv.x*4.0,fw.x*4.0,0.19);
+      float joint = pulse(uv.y,fw.y,0.074);
+      float weather = vnoise(vec2(u*0.47,p.y*0.056)) + 0.52*vnoise(vec2(u,p.y)*1.4);
+      vec3 stone = (lm==3 ? PORTLAND : ANSTON) * (0.41+0.38*weather);
+      stone *= (1.0-0.31*joint)*(0.72+0.32*pulse(uv.x-0.09,fw.x,0.8));
+      stone *= 1.0-recess*(0.93-0.5*bars);
+      if(lm==1 && p.y>61.0) stone = mix(IRON_ROOF,GILT,0.12*bars);
       if (lm == 1) {
         vec2 side = normalize(vec2(-n.z, n.x) + vec2(1e-6));
-        float dial = length(vec2(dot(p.xz - vec2(-1633.4, 807.0), side), p.y - 54.5));
+        vec2 face = vec2(dot(p.xz - vec2(-1633.4, 807.0), side), p.y - 54.5);
+        float dial = length(face);
         stone = mix(vec3(0.09, 0.065, 0.03), stone, smoothstep(3.9, 4.55, dial));
-        stone = mix(vec3(0.83, 0.8, 0.69), stone, smoothstep(2.9, 3.5, dial));
+        stone = mix(vec3(0.83, 0.8, 0.69) * clockGlass(face), stone, smoothstep(2.9, 3.5, dial));
       }
       return Mat(stone, 0.8, 0.0, 0.8);
     }
@@ -90,7 +113,7 @@ export const LONDON_FACADE = /* glsl */ `
     if (lm > 0 && lm != 12) return ldMonument(lm, p, n, seed, u, fu, fy);
     // Glass: most of the City's towers, some of the South Bank's offices.
     float glassP = office * (top > 150.0 ? 0.9 : top > 80.0 ? 0.7 : top > 45.0 ? 0.4 : top > 25.0 ? 0.1 : 0.02);
-    bool glass = r1 < glassP;
+    bool glass = r1 < glassP || top>73.0;
     bool terrace = office < 0.5 && top < 16.0;
     if (n.y > 0.5) {
       float flatRoof = smoothstep(0.92, 0.98, n.y);
@@ -133,9 +156,16 @@ export const LONDON_FACADE = /* glsl */ `
       wall = r2 < stucco ? STUCCO : r2 < stucco + 0.62 * (1.0 - stucco) ? STOCK : r2 < 0.88 ? STOCK_CLEAN : RED_BRICK;
       porous = r2 < stucco ? 0.4 : 0.9;
     }
+    // Projecting lintels and vertical bays, soot beneath the parapet.
+    float bay = pulse(u/5.4,fu/5.4,0.085);
+    float band = pulse((top-p.y)/3.7,fy/3.7,0.115);
+    float soot = vnoise(vec2(u/4.0,p.y/18.0));
+    wall *= (0.56+0.53*soot)*(1.0-0.38*band+0.22*bay);
+    if (top > 37.0 && top<80.0 && office<0.5) wall *= vec3(0.76,0.86,0.98);
     wall *= mix(0.9, 1.1, r3) * vec3(1.0, mix(0.98, 1.02, r4), mix(0.96, 1.04, r1));
     // Weathering: grime toward the street; Portland stone black where sheltered (north faces, and the band
     // under each cornice the rain does not reach), white where washed.
+    if (abs(seed-0.702)<0.001 && p.z>525.0 && p.z<790.0) wall = PORTLAND;
     wall *= mix(0.8, 1.0, smoothstep(0.0, 8.0, p.y));
     float storeyH = office > 0.5 ? 3.8 : 3.2;
     float sy = p.y / storeyH;
@@ -188,7 +218,7 @@ export const LONDON_GROUND = /* glsl */ `
     return k < 0.45 ? vec3(0.29, 0.24, 0.165) : k < 0.58 ? vec3(0.29, 0.11, 0.07) : k < 0.76 ? vec3(0.6, 0.58, 0.53) : k < 0.94 ? vec3(0.33, 0.32, 0.3) : vec3(0.6, 0.58, 0.52);
   }
   // The Thames: brown-grey, opaque with silt, lighter than the other cities' water.
-  const vec3 WATER_BODY = vec3(0.05, 0.043, 0.03);
+  const vec3 WATER_BODY = vec3(0.093, 0.076, 0.049);
   // A tidal river 250 m wide: wider than the Seine, its chop kept up by the tide and the boats.
   float palFetchWind(float U) { return min(U, 7.0); }
   vec3 palStreetLamp(vec2 xz) { return ldStreet(xz); }
@@ -198,17 +228,20 @@ export const LONDON_GROUND = /* glsl */ `
   void palLand(inout vec3 c, inout float r, vec2 xz, float open, float soft, float wet) {}
 `
 
-// Which material a fragment of the buildings is (materials.js, facadeApply): the London Eye white paint on
-// steel (it is modelled open, rim and spokes, so it needs no coverage trick: the TAA resolves it), the
-// river bridges granite and painted iron, the rest the facade above.
+// Granite and painted iron on the road decks. The Eye has its own mesh.
 export const LONDON_SELECT = /* glsl */ `
-  if (vLandmark == 12) fm = Mat(vec3(0.72, 0.73, 0.74), 0.4, 0.0, 0.0);
-  else if (vBake.z < 0.25) fm = Mat(vec3(0.3, 0.31, 0.32), 0.6, 0.0, 0.3);
+  if (vBake.z < 0.25) fm = Mat(vec3(0.3, 0.31, 0.32), 0.6, 0.0, 0.3);
   else fm = londonFacade(pc, nWorld, vBake.y, vTop, step(0.5, vKind.x), vLandmark);`
 
 // Let the same windows interrupt the floodlight as the daylight. Keep the four
 // illuminated clock faces and roof spires independent of the stone wash.
 export const LONDON_GLOW = /* glsl */ `
-  if (vLandmark == 2 || (vLandmark == 1 && pc.y < 49.0)) {
-    totalEmissiveRadiance *= clamp(fm.albedo.r * 2.1, 0.12, 1.0);
+  if (vLandmark>=1 && vLandmark<=3) {
+    float light = clamp(fm.albedo.r*2.7,0.04,1.1);
+    float pool = 0.25+0.82*vnoise(vec2(along/9.0,pc.y/22.0));
+    totalEmissiveRadiance *= vec3(1.28,0.92,0.64)*light*pool;
+    if(vLandmark==1 && pc.y>50.0) {
+      vec2 d=vec2(dot(pc.xz-vec2(-1633.4,807.0),axis),pc.y-54.5);
+      if(length(d)<3.35) totalEmissiveRadiance=vec3(1.8,2.0,2.3)*clockGlass(d)*uNight;
+    }
   }`

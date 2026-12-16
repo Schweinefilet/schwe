@@ -2,18 +2,20 @@
 // Manhattan looks up the island, London follows the bend in the Thames, Paris faces the tower
 // from across the river. Portrait London stays on the same bank as landscape so a tablet never
 // interpolates through a side-on view between two opposite bearings.
+export const nearPlane = id => id === 'new-york' ? 2000 : 35
+
 export const FRAMES = {
   'new-york': {
     wide: { at: [-435, 155, -855], bearing: 37, elevation: 8.2, distance: 13900, fov: 7.8 },
     tall: { at: [25, 35, -50], bearing: 30, elevation: 13, distance: 15000, fov: 12.5 },
   },
   london: {
-    wide: { at: [-300, 60, -250], bearing: 68, elevation: 7, distance: 9300, fov: 6.4 },
-    tall: { at: [-675, 82, -210], bearing: 57, elevation: 12, distance: 9250, fov: 9.6 },
+    wide: { at: [-1295, 51, -642], bearing: 45, elevation: 4.9, distance: 1510, fov: 18.8 },
+    tall: { at: [-1432, 49, -660], bearing: 39, elevation: 6.7, distance: 1480, fov: 21 },
   },
   paris: {
-    wide: { at: [-1470, 163, -145], bearing: 77, elevation: 6.1, distance: 9000, fov: 4.2 },
-    tall: { at: [-1600, 135, -95], bearing: 78, elevation: 8.5, distance: 9000, fov: 6.2 },
+    wide: { at: [-1930, 135, -9], bearing: 55, elevation: 5.3, distance: 1350, fov: 22 },
+    tall: { at: [-1885, 152, -77], bearing: 39, elevation: 5.8, distance: 1360, fov: 24.6 },
   },
 }
 

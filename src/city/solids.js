@@ -92,17 +92,24 @@ export function buildingTops(geometry, matrix, classify, { lightsAbove = Infinit
   }
   const tops = new Float32Array(n * 2)
   const kinds = new Uint8Array(n * 4)
+  // Retain each solid centre for sampling the rivers in the live aerial view.
+  const centres = axes ? new Int16Array(n * 2) : null
   for (let i = 0; i < n; i++) {
     const r = find(i)
     tops[i * 2] = top[r]
     tops[i * 2 + 1] = flags.get(r) ?? 0
     kinds.set(kind.get(r), i * 4)
+    if (centres) {
+      const m = moments.get(r)
+      centres[i * 2] = Math.round(m[1] / m[0])
+      centres[i * 2 + 1] = Math.round(m[2] / m[0])
+    }
   }
   // One light per roof: a tower's parts often share an outline's corner, so the nearby lower peaks go.
   const list = [...peaks.values()].filter((p) => p.y >= lightsAbove).map((p) => ({ x: p.x / p.k, y: p.y, z: p.z / p.k })).sort((a, b) => b.y - a.y)
   const kept = []
   for (const p of list) if (!kept.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 30)) kept.push(p)
-  return { tops, kinds, peaks: kept }
+  return { tops, kinds, centres, peaks: kept }
 }
 
 // Orders the index buffer so the solids that can show the rarer lights (any flag set by classify) come

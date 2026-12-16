@@ -32,10 +32,11 @@ export function prepareModel(scene, city) {
     // carry red lights.
     if (!g.userData.peaks) {
       o.updateWorldMatrix(true, false)
-      const { tops, kinds, peaks } = TOPS[city.id](g, o.matrixWorld)
+      const { tops, kinds, peaks, centres } = TOPS[city.id](g, o.matrixWorld)
       g.setAttribute('top', new THREE.BufferAttribute(tops, 2))
       g.setAttribute('kind', new THREE.BufferAttribute(kinds, 4, true))
       g.userData.peaks = peaks
+      g.userData.centres = centres
       splitByFlags(g)
     }
     mesh = o
