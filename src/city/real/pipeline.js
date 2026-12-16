@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { HORIZON } from './horizon.js'
 import { AP_RANGE, AP_SIZE } from './atmosphere.js'
 import { realUniforms } from './materials.js'
 
@@ -88,6 +89,7 @@ const AP_FRAG = /* glsl */ `
     return k * (1.0 + c * c) / pow(1.0 + g * g - 2.0 * g * c, 1.5);
   }
 
+  ${HORIZON}
   vec3 apUvw(vec2 uv, float metres) {
     return vec3(uv, clamp(metres * 0.001 / ${AP_RANGE}.0, 0.0, 1.0) * ${(AP_SIZE - 1) / AP_SIZE} + ${0.5 / AP_SIZE});
   }
@@ -147,8 +149,14 @@ const AP_FRAG = /* glsl */ `
   void main() {
     vec3 c = texture(tColor, vUv).rgb;
     float d = texture(tDepth, vUv).r;
-    if (d >= 1.0) { gl_FragColor = vec4(c, 1.0); return; }
     vec3 P = viewPos(vUv);
+    if (d >= 1.0) {
+      if (uWeather.x >= 0.0) {
+        vec3 ray = mat3(uViewInv)*normalize(P);
+        c = skylineAir(c,ray,120000.0) + beamLight(ray,120000.0);
+      }
+      gl_FragColor = vec4(c,1.0); return;
+    }
     float dist = length(P);
     if (uGtao > 0.0) c *= mix(1.0, gtao(vUv, P), uGtao);
     if (uOn < 0.5) { gl_FragColor = vec4(c, 1.0); return; }
@@ -178,6 +186,11 @@ const AP_FRAG = /* glsl */ `
         }
         c = max(c - lost * uSunL, c * 0.2);
       }
+    }
+    if (uWeather.x >= 0.0) {
+      vec3 ray = mat3(uViewInv)*normalize(P);
+      if (dist>1450.0) c = skylineAir(c,ray,dist);
+      c += beamLight(ray,dist);
     }
     gl_FragColor = vec4(c, 1.0);
   }
@@ -389,6 +402,11 @@ export class Pipeline {
       tScatter: { value: atmosphere.apScatter.texture },
       tTransmit: { value: atmosphere.apTransmit.texture },
       uSunE: { value: 1 },
+      uWeather: { value: new THREE.Vector4() },
+      uBeacon: { value: new THREE.Vector4() },
+      uTrueSun: { value: new THREE.Vector3() },
+      uDrift: { value: new THREE.Vector2() },
+      uIncident: { value: 1 },
       uOn: { value: 1 },
       tShadow: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
@@ -516,9 +534,18 @@ export class Pipeline {
     ap.tDepth.value = this.sceneRT.depthTexture
     ap.uInvProj.value.copy(camera.projectionMatrixInverse)
     ap.uSunE.value = look.sunE
+    const l = look.weather
+    if (look.beacon) ap.uBeacon.value.fromArray(look.beacon)
+    else ap.uBeacon.value.w = 0
+    if (l) {
+      ap.uWeather.value.set(look.clouds ? l.cover : 0, Number(look.paris), l.alt, l.fog)
+      ap.uTrueSun.value.fromArray(l.sunTrue)
+      ap.uIncident.value = 1 / look.exposure
+      ap.uDrift.value.fromArray(l.cloudShift).multiplyScalar(0.22)
+    } else ap.uWeather.value.x = -1
     ap.uOn.value = look.aerial === false ? 0 : 1
     ap.uShafts.value = look.shafts && look.shadow?.map ? 1 : 0
-    ap.tShadow.value = look.shadow?.map ?? null
+    ap.tShadow.value = look.shadow?.map?.depthTexture ?? null
     if (look.shadow) ap.uShadowMatrix.value.copy(look.shadow.matrix)
     ap.uViewInv.value.copy(camera.matrixWorld)
     ap.uSunL.value.fromArray(look.sunL)

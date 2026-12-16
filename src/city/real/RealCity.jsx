@@ -1,3 +1,5 @@
+import { centre, illuminated } from './eiffel.js'
+import { cityGeometry, towerPower } from './architecture.js'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
@@ -10,7 +12,7 @@ import { signSpill } from '../newYork.js'
 import { obstructionLights } from '../solids.js'
 import Precip from '../Precip.jsx'
 import { detailLayer } from './detail.js'
-import { framing } from './camera.js'
+import { framing, nearPlane } from './camera.js'
 import { CAM, LOOK, RAD, STILL, fitShadow, nightMonth, nightNumber } from '../rig.js'
 import { Atmosphere } from './atmosphere.js'
 import { CLOUDS_GLSL } from './clouds.js'
@@ -31,7 +33,7 @@ const params = new URLSearchParams(location.search)
 const fxList = (params.get('fx') ?? '').split(',').map((f) => f.trim())
 const off = new Set(fxList.filter((f) => f.startsWith('-')).map((f) => f.slice(1)))
 export const FX = Object.fromEntries(['aerial', 'ibl', 'pbr', 'ssr', 'taa', 'bloom', 'clouds', 'wet', 'grade', 'shafts'].map((k) => [k, !off.has(k)]))
-// On trial, off unless asked for (?fx=+gtao).
+// Force contact shadows on other views with ?fx=+gtao.
 FX.gtao = fxList.some((f) => f.replace(/^\+/, '') === 'gtao')
 // The tone curve: ACES (three's ACESFilmicToneMapping, Narkowicz's fit of the ACES output transform), or
 // AgX with ?tm=agx to compare. Against the reference photographs ACES carries their contrast and the
@@ -43,9 +45,9 @@ const TONE = { agx: THREE.AgXToneMapping, aces: THREE.ACESFilmicToneMapping }[pa
 // rays used when integrating haze, calibrated against the views in docs/cinema.md.
 export const STYLES = {
   'new-york': { windowGain: 0.37, streetGain: 2.8, air: [0.105, 0.68], greyKey: 0.22, tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.12, contrast: 1.14 },
-  paris: { windowGain: 0.83, streetGain: 3.0, air: [0.11, 0.67], greyKey: 0.24, tone: THREE.ACESFilmicToneMapping, balance: [1.04, 1, 0.94], saturation: 1.1, contrast: 1.18 },
+  paris: { windowGain: 0.91, streetGain: 2.6, air: [0.27, 1.52], greyKey: 0.12, tone: THREE.ACESFilmicToneMapping, balance: [1.04, 1, 0.99], saturation: 1.1, contrast: 1.18 },
   // Cooler stone and stronger street lights along the Thames.
-  london: { windowGain: 0.61, streetGain: 5, greyKey: 0.3, air: [0.09, 0.49], tone: THREE.ACESFilmicToneMapping, balance: [1.01, 1, 0.97], saturation: 1.08, contrast: 1.16 },
+  london: { windowGain: 0.55, streetGain: 2.65, greyKey: 0.16, air: [0.29, 1.45], tone: THREE.ACESFilmicToneMapping, balance: [1, 1.01, 1.05], saturation: 1.04, contrast: 1.21 },
 }
 
 const maps = (id) => ['ground', 'cover', 'context'].map((part) => `/models/${id}-${part}.png`)
@@ -86,9 +88,10 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     o.updateWorldMatrix(true, false)
     // Without the PBR materials (?fx=-pbr, to compare): the studio's plaster.
     const mats = FX.pbr ? [realBuildingMaterial(city.offset, { plain: true, city: city.id }), realBuildingMaterial(city.offset, { city: city.id })] : [buildingMaterial(city.id, city.offset, { plain: true }), buildingMaterial(city.id, city.offset)]
-    const detail = detailLayer(o, coverMap, groundMap, city, lite)
+    const geometry = cityGeometry(o, city, groundMap.image)
+    const detail = detailLayer({geometry, matrixWorld: o.matrixWorld}, coverMap, groundMap, city, lite, towersBin)
     if (FX.pbr) for (const m of mats) m.userData.uniforms.uHeights.value = detail.texture
-    const buildings = new THREE.Mesh(o.geometry, mats)
+    const buildings = new THREE.Mesh(geometry, mats)
     buildings.matrixAutoUpdate = false
     // The model's own transform (it is quantized), then where the city stands on the studio floor.
     buildings.matrix.copy(o.matrixWorld).premultiply(new THREE.Matrix4().makeTranslation(...city.offset))
@@ -121,6 +124,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
   // The meshes' own GPU resources go when they do (the model's geometry is the loader's, shared).
   useEffect(
     () => () => {
+      if (buildings.geometry.userData.ownsIndex) buildings.geometry.dispose()
       for (const m of [buildings.material, towers.material, ground.material, lights.material].flat()) m.dispose()
       for (const mesh of detail.group.children) {
         mesh.dispose()
@@ -192,6 +196,10 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     // Weather and light ease in, as in the studio.
     blendLook(LOOK.current, LOOK.current, st.target, still ? 1 : 1 - Math.exp(-dt * 1.6))
     const l = LOOK.current
+    if (city.id === 'paris') {
+      const { uHour, uMonth } = cityClock.paris
+      towerPower.value = Number(illuminated(uMonth.value, uHour.value))
+    }
 
     // The camera: the city's view, drifting.
     const t = STILL || still ? 0 : state.clock.elapsedTime
@@ -204,7 +212,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     camera.position.set(x - Math.sin(bearing) * flat, y + v.distance * Math.sin(elevation), z + Math.cos(bearing) * flat)
     camera.lookAt(x, y, z)
     camera.fov = v.fov
-    camera.near = CAM?.[7] ?? 2000
+    camera.near = CAM?.[7] ?? nearPlane(city.id)
     camera.far = 120000
 
     // The sky, the tables and the environment: again when the sun or the weather has moved enough.
@@ -279,8 +287,9 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     gl.getDrawingBufferSize(buffer)
     pipeline.setSize(buffer.x, buffer.y)
     pipeline.jitter(camera)
+    const beamAngle = t * Math.PI / 5 + 0.31
     pipeline.render(scene, camera, { buildings: [buildings, lights, towers, detail.group], ground: [ground], late: [precip.current].filter(Boolean) }, {
-      exposure: st.exposure,
+      exposure: st.exposure * (city.id === 'new-york' ? 1 : 1 + 0.21 * l.cover * (1 - l.night)),
       // By day a camera meters the frame itself (half its exposure here); after dark the incident reading
       // and its ceiling decide, so the night is not lifted to grey.
       meter: 0.6 * (1 - l.night),
@@ -299,11 +308,17 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       sky: atmosphere.skyCube.texture,
       // Only with a sun to cast them.
       shafts: FX.shafts && l.sunLight[1] * l.sunThrough > 1,
-      shadow: sl.shadow.map ? { map: sl.shadow.map.depthTexture, matrix: sl.shadow.matrix } : null,
+      shadow: sl.shadow,
       sunL: l.sunLight.map((e) => e * l.sunThrough),
       sunDirW: l.sunDir,
       mieScat: l.mieScat,
-      gtao: FX.gtao ? 0.6 : 0,
+      gtao: off.has('gtao') ? 0 : FX.gtao ? 0.6 : city.id !== 'new-york' && !lite ? 0.68 : 0,
+      beacon: city.id === 'paris' && towerPower.value && l.night > 0
+        ? [centre[0] + city.offset[0], centre[1] + city.offset[2], beamAngle, l.night]
+        : null,
+      paris: city.id === 'paris',
+      weather: city.id !== 'new-york' ? l : null,
+      clouds: FX.clouds,
       origin: city.offset,
       air: style.air,
       distance: v.distance,

@@ -1,23 +1,19 @@
-import { f2 } from '../nightKit.js'
-
 // The photoreal Paris's own materials (materials.js draws them; docs/paris/rendering-research.md,
 // sections 6, 7, 9 and 12). Haussmann's city: limestone walls of five or six storeys with tall windows,
 // continuous wrought-iron balconies on the second and fifth floors, a mansard of zinc on top with dormers
 // and chimney stacks; slate on the grander roofs; post-war towers in concrete and glass; the monuments in
 // their own stone, lead and gold. All procedural, drawn on the model's massing (the model's roofs are mostly
-// flat: OSM maps few mansards, so the mansard is the top storey of every wall of a building tall enough).
+// flat, so beyond the modelled roofscape the top storey carries the mansard).
 //
 // Albedos (linear) are read off the reference photographs (docs/paris/reference.md, 03 and 07) and kept in
 // the ranges of measured materials (Lagarde and de Rousiers, "Moving Frostbite to Physically Based
 // Rendering 3.0", 2014, the albedo chart). Patterns finer than a pixel are box-filtered (pulse(), the
 // analytic antialiasing of Apodaca and Gritz 1999) so they average instead of crawling.
 
-const EIFFEL_AT = [-1867.6, 81.5] // the tower's axis, in the model's frame (paris.js, the studio's night)
-
 // Needs, before it: REAL_COMMON and the buildings' FACADE (materials.js: Mat, glassOf, mixMat, pulse,
 // vnoise) and the city's night (paris.js in src/city: vLandmark, KIT_FRAG).
 export const PARIS_FACADE = /* glsl */ `
-  uniform float uFrame;
+
   // Lutetian limestone cleaned, weathered, pale render, sooty stone, brick (the 15th's and the outskirts'
   // Third Republic blocks); and how much rain darkens each (limestone is very porous).
   const vec3 STONE[5] = vec3[5](
@@ -26,43 +22,14 @@ export const PARIS_FACADE = /* glsl */ `
   const float STONE_P[5] = float[5](0.95, 0.95, 0.7, 0.95, 0.85);
   const float STONE_CUM[5] = float[5](0.42, 0.7, 0.86, 0.96, 1.0);
   // Zinc's patina (zinc carbonate: a matte blue-grey dielectric, not bare metal), slate, wrought iron
-  // painted black, the Eiffel Tower's bronze-brown, gold leaf, lead.
+  // painted black, gold leaf, lead.
   const vec3 ZINC = vec3(0.19, 0.205, 0.23);
   const vec3 SLATE = vec3(0.055, 0.058, 0.068);
   const vec3 IRON = vec3(0.022, 0.023, 0.025);
-  const vec3 EIFFEL_PAINT = vec3(0.12, 0.085, 0.06);
+
   const vec3 GOLD = vec3(1.0, 0.77, 0.34);
   const vec3 LEAD = vec3(0.11, 0.115, 0.125);
   const vec3 WINDOW = vec3(0.028, 0.03, 0.034);
-
-  // The share of the Eiffel Tower's surface that is iron at this point (the rest shows what is behind):
-  // its lattice panels, about 8 m low down and finer toward the top, as the studio's night draws them
-  // (src/city/paris.js), with the gaps between its legs open below the first platform.
-  float paEiffelCover(vec3 p, vec3 nWorld) {
-    vec2 along = normalize(vec2(-nWorld.z, nWorld.x) + vec2(1e-5));
-    float a = dot(p.xz - vec2(${EIFFEL_AT.map(f2).join(', ')}), along);
-    float s = mix(8.0, 3.0, smoothstep(0.0, 280.0, p.y));
-    vec2 g = vec2(a + p.y, a - p.y) / s;
-    // Members a sixth of a panel wide, each way, box-filtered (their coverage over the pixel).
-    vec2 fg = vec2(max(fwidth(g.x), 1e-4), max(fwidth(g.y), 1e-4));
-    float bx = 1.0 - pulse(g.x + 0.083, fg.x, 0.833);
-    float by = 1.0 - pulse(g.y + 0.083, fg.y, 0.833);
-    float iron = 1.0 - (1.0 - bx) * (1.0 - by);
-    // The solid parts: the platforms' edges and the legs' corner girders, and the top's dense frame.
-    float base = mix(0.55, 1.0, smoothstep(180.0, 260.0, p.y));
-    float platform = max(1.0 - smoothstep(1.0, 3.5, abs(p.y - 57.6)), 1.0 - smoothstep(1.0, 3.0, abs(p.y - 115.7)));
-    // The outer chords follow the mapped cross sections at 0, 58, 116 and
-    // 276 metres. The four feet point approximately along the cardinal axes.
-    vec2 delta = abs(p.xz - vec2(${EIFFEL_AT.map(f2).join(', ')}));
-    float edge = max(delta.x, delta.y);
-    float radius = p.y < 58.0 ? mix(86.0, 47.0, p.y / 58.0)
-      : p.y < 116.0 ? mix(47.0, 25.0, (p.y - 58.0) / 58.0)
-      : mix(25.0, 10.0, pow(clamp((p.y - 116.0) / 160.0, 0.0, 1.0), 0.63));
-    float chord = smoothstep(radius * 0.73, radius * 0.92, edge);
-    float girder = max(chord, platform);
-    float frame = iron * base + mix(0.08, 0.22, smoothstep(25.0, 200.0, p.y));
-    return clamp(max(frame + 0.42 * girder, platform), 0.08, 1.0);
-  }
 
   Mat paMonument(int lm, vec3 p, vec3 n, float seed) {
     if (lm == 2 && p.y > 50.0) {
@@ -148,7 +115,7 @@ export const PARIS_FACADE = /* glsl */ `
     // Haussmann's storeys: a tall ground floor of shops, storeys of 3 m, a mansard on top of anything of
     // five storeys or more, its cornice where the stone stops.
     const float GF = 4.4;
-    float mans = top > 17.0 ? mix(4.2, 5.8, r4) : 0.0;
+    float mans = !(p.x< -930.0 && p.z> -800.0 && p.z<1100.0) && top > 17.0 ? mix(4.2, 5.8, r4) : 0.0;
     float cornice = top - mans;
     float sy = (p.y - GF) / 3.0;
     float fsy = fy / 3.0;
@@ -204,7 +171,7 @@ export const PARIS_GROUND = /* glsl */ `
     return k < 0.45 ? vec3(0.5, 0.44, 0.35) : k < 0.72 ? vec3(0.43, 0.39, 0.33) : k < 0.9 ? vec3(0.56, 0.52, 0.45) : k < 0.95 ? vec3(0.34, 0.2, 0.13) : vec3(0.33, 0.32, 0.3);
   }
   // The Seine: olive and turbid, darker than the sky it reflects.
-  const vec3 WATER_BODY = vec3(0.022, 0.026, 0.016);
+  const vec3 WATER_BODY = vec3(0.034, 0.058, 0.044);
   // A river's fetch is its width: whatever the wind, its waves stay short and its surface calm.
   float palFetchWind(float U) { return min(U, 4.0); }
   vec3 palStreetLamp(vec2 xz) { return paStreet(xz); }

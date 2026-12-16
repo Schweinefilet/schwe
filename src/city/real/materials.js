@@ -194,28 +194,13 @@ const FACADE = /* glsl */ `
 const NEW_YORK_SELECT = /* glsl */ `
   if (vBake.z < 0.25) fm = Mat(vec3(0.3, 0.3, 0.31), 0.6, 0.0, 0.3); // bridges: painted steel and stone
   else fm = facade(pc, nWorld, vBake.y, vTop, step(0.5, vKind.x));`
-// Paris: the bridges stone; the Eiffel Tower its bronze-brown iron, drawn as the share of each pixel its
-// lattice covers by stochastic transparency (Enderton, Sintorn, Shirley and Luebke, "Stochastic
-// Transparency", I3D 2010): a fragment is kept with the probability of that coverage, a new pattern each
-// frame, and the temporal antialiasing averages them, so the haze and the city show through its gaps.
-// After dark the tower's lamps light its iron: what survives the stochastic test glows by the inverse of its
-// coverage, so the pixel's mean is the studio's calibrated gold (DECISIONS.md 2026-11-21), and the night's
-// window dimming (uWindowGain) does not apply to it. Without this the TAA averaged it to a faint ghost
-// where the Saint-Cloud photograph (08) shows the brightest thing in the frame.
+// The tower is a separate open truss with its own lighting.
 const PARIS_GLOW = /* glsl */ `
-  if (vLandmark == 1) totalEmissiveRadiance *= mix(0.75, 1.85, eiffelCov) / max(0.7, uWindowGain);
   if (vLandmark > 1) totalEmissiveRadiance *= stoneWash;`
 const PARIS_SELECT = /* glsl */ `
-  float eiffelCov = 1.0;
   float stoneWash = 1.0;
   if (vBake.z < 0.25) fm = Mat(vec3(0.4, 0.37, 0.32), 0.75, 0.0, 0.6);
-  else if (vLandmark == 1) {
-    eiffelCov = paEiffelCover(pc, nWorld);
-    // Stratification keeps the temporal average stable over eight samples.
-    float sampleAt = fract(hash21(floor(gl_FragCoord.xy)) + uFrame * 0.375);
-    if (sampleAt > eiffelCov) discard;
-    fm = Mat(EIFFEL_PAINT, 0.6, 0.0, 0.0);
-  } else fm = parisFacade(pc, nWorld, vBake.y, vTop, step(0.5, vKind.x), vLandmark);
+  else fm = parisFacade(pc, nWorld, vBake.y, vTop, step(0.5, vKind.x), vLandmark);
   // Stone piers and recessed windows interrupt the floodlights along the Seine.
   if (vLandmark > 1 && vLandmark != 3 && vLandmark != 12 && abs(nWorld.y) < 0.18 && pc.y < 48.0) {
     vec2 axis = normalize(vec2(-nWorld.z, nWorld.x));
@@ -297,6 +282,13 @@ const facadeApply = (city) => /* glsl */ `
     totalEmissiveRadiance *= mix(0.23, 1.37, smoothstep(0.25, 0.75, bank));
   }
   ${CITY_GLSL[city].afterNight}
+  ${city==='new-york'?'':`
+  if (vLandmark==0 && vBake.z>0.75) {
+    float occupied = hash21(vec2(floor(along/8.9),floor(level)) + vBake.y*71.0);
+    float cool = smoothstep(0.41,0.94,hash21(vec2(vBake.y,floor(level/4.0))));
+    totalEmissiveRadiance *= (0.11+1.52*smoothstep(0.47,0.85,occupied)) *
+      mix(vec3(1.15,0.85,0.65),vec3(0.65,1.01,1.75),cool);
+  }`}
   // The streets' own light after dark, at the foot of every wall.
   totalEmissiveRadiance += uNight * uNightGain * uStreetGain * ${NIGHTS[city].street} * 0.05 * exp(-max(vModel.y, 0.0) / 20.0) * (1.5 - vBake.x);
 `
@@ -339,7 +331,15 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
     vertex: night.vert + `\nuniform vec3 uOrigin; varying vec3 vLocal;`,
     header: 'varying vec3 vLocal;\n' + night.frag + FACADE + CITY_GLSL[city].facade,
     emissive: facadeApply(city),
-    post: REAL_POST,
+    post: REAL_POST + (city==='new-york'?'':`
+      float bounce=0.55+0.47*smoothstep(0.0,24.0,pc.y);
+      // Under an unbroken deck the brighter side of the sky still gives
+      // the walls direction. Keep this broad lobe out of the direct shadow.
+      float side = dot(nWorld, uSunDirW);
+      bounce *= 1.0 + (1.0-cloudShadow(vModel)) * (0.21 + 0.49*side);
+      reflectedLight.indirectDiffuse *= mix(vec3(0.89,0.955,1.045),vec3(0.91,0.97,1.0),cloudShadow(vModel))*bounce;
+      reflectedLight.indirectSpecular *= mix(0.64,2.1,glazing);
+    `),
   })
 }
 
@@ -400,13 +400,13 @@ const groundHeader = (city) => /* glsl */ `
   vec3 waves(vec2 xz, float t, out float rough) {
     float U = max(palFetchWind(uWindSpeed), 0.5);
     float variance = 0.003 + 0.00512 * U;
-    xz += 42.0 * vec2(vnoise(xz / 61.0), vnoise(xz / 49.0 + 3.0));
+    xz += ${city === 'new-york' ? '42.0' : '13.0'} * vec2(vnoise(xz / 61.0), vnoise(xz / 49.0 + 3.0));
     vec2 g = vec2(0.0);
     float resolved = 0.0;
     float px = length(fwidth(xz));
     for (int i = 0; i < 6; i++) {
       float fi = float(i);
-      float lambda = 64.0 * pow(0.62, fi);
+      float lambda = ${city === 'new-york' ? '64.0' : '19.0'} * pow(0.62, fi);
       float k = 6.2831853 / lambda;
       float ang = (hash21(vec2(fi, 3.0)) - 0.5) * 1.3;
       vec2 dir = vec2(cos(ang) * uWind.x - sin(ang) * uWind.y, sin(ang) * uWind.x + cos(ang) * uWind.y);
@@ -588,8 +588,26 @@ const groundApply = (city) => /* glsl */ `
   // Water: the harbour's own dark, silty green-grey under the reflection.
   float waveRough;
   vec3 wvn = waves(vWorld.xz, uTime, waveRough);
+  ${city==='new-york'?'':`
+  if (water>0.1) {
+    vec2 small = vModel.xz*0.87+uWind*uTime*0.86;
+    vec2 chop = vec2(vnoise(small),vnoise(small.yx*1.7))-0.5;
+    wvn = normalize(wvn+vec3(chop.x,0.0,chop.y)*0.048);
+    waveRough *= 0.71;
+  }`}
   landC = mix(landC, vec3(0.62, 0.66, 0.71), 0.55 * uSnow);
   vec3 waterC = WATER_BODY * mix(0.78, 1.12, vnoise(vWorld.xz / 170.0));
+  ${city === 'new-york' ? '' : `
+  if (water>0.1) {
+    // Diverging ripples downstream of the mid-channel launch.
+    vec2 boat = vModel.xz-${city==='london'?'vec2(-1472.0,980.0)':'vec2(-2221.0,115.0)'};
+    vec2 back = ${city==='london'?'vec2(0.168,-0.986)':'vec2(-0.614,0.79)'};
+    float y = dot(boat,back);
+    float arm = abs(abs(dot(boat,vec2(-back.y,back.x))) - 0.26*y);
+    float wake = smoothstep(8.0,18.0,y)*(1.0-smoothstep(17.0,106.0,y))*(1.0-smoothstep(0.0,4.0,arm));
+    waterC += vec3(0.24)*wake*grain;
+    waveRough += wake*0.13;
+  }`}
   diffuseColor.rgb = mix(landC, waterC, water);
   roughnessFactor = mix(landR, waveRough, water);
   metalnessFactor = 0.0;
@@ -617,6 +635,18 @@ const groundApply = (city) => /* glsl */ `
     vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
     totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
   }
+  ${city === 'new-york' ? '' : `
+  // The silhouette of each illuminated span breaks into individual streaks.
+  // Use the bridge axis in local space, including when SSR is disabled.
+  if (water>0.1 && uNight>0.004) {
+    vec2 q = vModel.xz - ${city==='paris'?'vec2(-2045.0,-89.0)':'vec2(-1440.0,791.0)'};
+    vec2 axis = ${city==='paris'?'vec2(0.729,0.685)':'vec2(0.992,0.124)'};
+    float along = dot(q,axis) + dot(wvn.xz,axis)*104.0;
+    float across = dot(q,vec2(-axis.y,axis.x));
+    float path = (1.0-smoothstep(${city==='paris'?'65.0,85.0':'106.0,138.0'},abs(along)))*exp(-abs(across)*0.017);
+    float glint = pow(max(0.0,cos(along*0.41)),9.0)*smoothstep(0.2,0.94,grain);
+    totalEmissiveRadiance += uNight*water*path*vec3(1.0,0.6,0.24)*(0.017+glint*0.87);
+  }`}
   // After dark beyond the plinth: the street grid's lamps (as New York's, newYork.js) and lit windows on
   // the walls.
   if (onTop < 0.5 && uNight > 0.004) {

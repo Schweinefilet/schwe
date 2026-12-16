@@ -1,3 +1,8 @@
+import { realUniforms } from './materials.js'
+import { seine } from './seine.js'
+import { eiffel } from './eiffel.js'
+import { workshop, roofscape } from './architecture.js'
+import { westminster, thames } from './westminster.js'
 import * as THREE from 'three'
 
 // A small local height field for glass reflections, built from the loaded mesh. The
@@ -19,11 +24,21 @@ export function roofField(mesh, city) {
   const grid = (u) => Math.floor(u / CELL + SIZE / 2)
   const landmarkMask = city === 'new-york' ? 15 : 31
   for (let i = 0; i < indices.length; i += 3) {
-    const a = indices[i], b = indices[i + 1], c = indices[i + 2]
+    const a = indices[i],
+      b = indices[i + 1],
+      c = indices[i + 2]
     const h = y(a)
     if (h < 6 || Math.abs(h - y(b)) > 0.3 || Math.abs(h - y(c)) > 0.3 || bake.getZ(a) < 0.75) continue
-    const ax = x(a), az = z(a), bx = x(b), bz = z(b), cx = x(c), cz = z(c)
-    const ux = bx - ax, uz = bz - az, vx = cx - ax, vz = cz - az
+    const ax = x(a),
+      az = z(a),
+      bx = x(b),
+      bz = z(b),
+      cx = x(c),
+      cz = z(c)
+    const ux = bx - ax,
+      uz = bz - az,
+      vx = cx - ax,
+      vz = cz - az
     const area2 = uz * vx - ux * vz
     if (area2 < 12) continue
     const x0 = Math.max(0, grid(Math.min(ax, bx, cx)))
@@ -44,8 +59,10 @@ export function roofField(mesh, city) {
     }
     // Small-scale architectural texture, never added to surveyed landmarks or pitched
     // roofs. Inscribe each piece inside one roof triangle, including on concave blocks.
-    if ((top.getY(a) & landmarkMask) || h < top.getX(a) - 0.5 || h < 9) continue
-    const ab = Math.hypot(ux, uz), ac = Math.hypot(vx, vz), bc = Math.hypot(bx - cx, bz - cz)
+    if (top.getY(a) & landmarkMask || h < top.getX(a) - 0.5 || h < 9) continue
+    const ab = Math.hypot(ux, uz),
+      ac = Math.hypot(vx, vz),
+      bc = Math.hypot(bx - cx, bz - cz)
     const perimeter = ab + ac + bc
     const radius = area2 / perimeter
     const seed = bake.getY(a)
@@ -60,14 +77,21 @@ export function roofField(mesh, city) {
       else if (Math.hypot(x(u) + x(v) - x(w) - x(d), z(u) + z(v) - z(w) - z(d)) < 1.2) {
         const long = Math.max(ab, ac, bc)
         const side = Math.min(ab, ac, bc)
-        if (side < 23 && long < 65 && Math.abs(ab*ab + ac*ac + bc*bc - 2*long*long) < 0.12 * area2) {
+        if (side < 23 && long < 65 && Math.abs(ab * ab + ac * ac + bc * bc - 2 * long * long) < 0.12 * area2) {
           const dist = (i, j) => Math.hypot(x(i) - x(j), z(i) - z(j))
           const end = dist(u, w) > dist(v, w) ? u : v
           const length = dist(end, w)
           const height = Math.min(side * 0.24, city === 'london' ? 3.4 : 2.6)
-          ridges.push({ x: (x(u) + x(v)) / 2, z: (z(u) + z(v)) / 2, y: h - 0.12,
-            angle: Math.atan2(z(w) - z(end), x(end) - x(w)), width: length, depth: side, height,
-            shade: city === 'london' ? 0x51555a : seed > 0.3 ? 0x86888a : 0x515561 })
+          ridges.push({
+            x: (x(u) + x(v)) / 2,
+            z: (z(u) + z(v)) / 2,
+            y: h - 0.12,
+            angle: Math.atan2(z(w) - z(end), x(end) - x(w)),
+            width: length,
+            depth: side,
+            height,
+            shade: city === 'london' ? 0x51555a : seed > 0.3 ? 0x86888a : 0x515561,
+          })
         }
       }
     }
@@ -78,7 +102,16 @@ export function roofField(mesh, city) {
     const chimney = city !== 'new-york' && h < 35
     const width = Math.min(1.5 * radius, chimney ? 3.6 : 5 + seed * 9)
     const height = chimney ? 1.7 + seed : Math.min(width * 0.6, 2.2 + seed * 3)
-    fittings.push({ x: px, y: h + height / 2 - 0.1, z: pz, angle, width, depth: width * 0.6, height, shade: chimney ? 0x8b7565 : seed > 0.6 ? 0xb0afaa : 0x656469 })
+    fittings.push({
+      x: px,
+      y: h + height / 2 - 0.1,
+      z: pz,
+      angle,
+      width,
+      depth: width * 0.6,
+      height,
+      shade: chimney ? 0x8b7565 : seed > 0.6 ? 0xb0afaa : 0x656469,
+    })
   }
   const texture = new THREE.DataTexture(pixels, SIZE, SIZE, THREE.RedFormat)
   texture.magFilter = texture.minFilter = THREE.LinearFilter
@@ -91,8 +124,8 @@ export function roofField(mesh, city) {
 function canopy(cover, ground, city, lite) {
   const step = lite ? 16 : 10
   const canvas = document.createElement('canvas')
-  const w = canvas.width = Math.ceil(city.halfLength * 2 / step)
-  const h = canvas.height = Math.ceil(city.halfWidth * 2 / step)
+  const w = (canvas.width = Math.ceil((city.halfLength * 2) / step))
+  const h = (canvas.height = Math.ceil((city.halfWidth * 2) / step))
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const read = (image) => {
     ctx.drawImage(image, 0, 0, w, h)
@@ -101,24 +134,34 @@ function canopy(cover, ground, city, lite) {
   const green = read(cover.image)
   const base = read(ground.image)
   const trees = []
-  const a = city.axisBearing * Math.PI / 180
-  const sin = Math.sin(a), cos = Math.cos(a)
+  const a = (city.axisBearing * Math.PI) / 180
+  const sin = Math.sin(a),
+    cos = Math.cos(a)
   let state = 42
-  const rand = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296)
+  const rand = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296
   for (let j = 0; j < h; j++) {
     for (let i = 0; i < w; i++) {
       const p = (j * w + i) * 4
       if (base[p + 1] > 10 || base[p] < 110 || rand() > (green[p + 1] + 0.37 * green[p]) / 255) continue
-      const u = ((i + rand()) / w * 2 - 1) * city.halfLength
-      const v = ((j + rand()) / h * 2 - 1) * city.halfWidth
+      const u = (((i + rand()) / w) * 2 - 1) * city.halfLength
+      const v = (((j + rand()) / h) * 2 - 1) * city.halfWidth
       const width = 5 + rand() * 8
-      trees.push({ x: u * sin + v * cos, z: -u * cos + v * sin, y: width * 0.55, angle: rand() * Math.PI, width, depth: width * (0.75 + rand() * 0.5), height: width * (0.72 + rand() * 0.55), shade: rand() > 0.68 ? 0x50482d : 0x31422b })
+      trees.push({
+        x: u * sin + v * cos,
+        z: -u * cos + v * sin,
+        y: width * 0.55,
+        angle: rand() * Math.PI,
+        width,
+        depth: width * (0.75 + rand() * 0.5),
+        height: width * (0.72 + rand() * 0.55),
+        shade: rand() > 0.68 ? 0x50482d : 0x31422b,
+      })
     }
   }
   return trees
 }
 
-function instances(geometry, items) {
+function instances(geometry, items, leaves = false) {
   const foliage = geometry.type === 'IcosahedronGeometry'
   if (foliage) {
     const points = geometry.attributes.position
@@ -138,11 +181,31 @@ function instances(geometry, items) {
   // otherwise turns every chimney and treetop into a white specular point.
   material.userData.sun = { value: 1 }
   material.onBeforeCompile = (shader) => {
+    if (leaves) {
+      shader.uniforms.uSnow = realUniforms.uSnow
+      // Break up the silhouette with gaps between sunlit clusters and their understory.
+      shader.vertexShader =
+        'varying vec3 vCrown;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCrown = position;')
+      shader.fragmentShader =
+        'uniform float uSnow; varying vec3 vCrown;\n' +
+        shader.fragmentShader.replace(
+          '#include <alphahash_fragment>',
+          `
+        float leaf = fract(52.982 * fract(dot(floor(vCrown*33.0),vec3(0.067,0.00583,0.176))));
+        diffuseColor.rgb *= (0.54+0.87*leaf)*(0.83+vCrown.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.83,0.87,0.92), uSnow*leaf*smoothstep(-0.05,0.43,vCrown.y));
+        diffuseColor.a *= 0.39+leaf;
+        #include <alphahash_fragment>
+      `,
+        )
+    }
     shader.uniforms.uDirect = material.userData.sun
-    shader.fragmentShader = 'uniform float uDirect;\n' + shader.fragmentShader.replace(
-      '#include <aomap_fragment>',
-      '#include <aomap_fragment>\nreflectedLight.directDiffuse *= uDirect; reflectedLight.directSpecular *= uDirect * 0.3;'
-    )
+    shader.fragmentShader =
+      'uniform float uDirect;\n' +
+      shader.fragmentShader.replace(
+        '#include <aomap_fragment>',
+        '#include <aomap_fragment>\nreflectedLight.directDiffuse *= uDirect; reflectedLight.directSpecular *= uDirect * 0.3;',
+      )
   }
   const mesh = new THREE.InstancedMesh(geometry, material, items.length)
   const pose = new THREE.Object3D()
@@ -159,21 +222,67 @@ function instances(geometry, items) {
   return mesh
 }
 
-export function detailLayer(mesh, cover, ground, city, lite) {
+export function detailLayer(mesh, cover, ground, city, lite, towersBin) {
   const { texture, fittings, ridges } = roofField(mesh, city.id)
   const group = new THREE.Group()
   group.position.set(...city.offset)
   if (ridges.length) {
     const roof = new THREE.BufferGeometry()
-    roof.setAttribute('position', new THREE.Float32BufferAttribute([
-      -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5,
-      -0.41, 1, 0, 0.41, 1, 0,
-    ], 3))
+    roof.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5, -0.41, 1, 0, 0.41, 1, 0], 3),
+    )
     roof.setIndex([0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 3, 3, 5, 4, 3, 4, 0])
     roof.computeVertexNormals()
     group.add(instances(roof, ridges))
   }
   group.add(instances(new THREE.BoxGeometry(), lite ? fittings.filter((p) => p.width > 5) : fittings))
-  group.add(instances(new THREE.IcosahedronGeometry(0.5, lite ? 0 : 1), canopy(cover, ground, city, lite)))
+  const trees = canopy(cover, ground, city, lite)
+  if (city.id === 'london') {
+    const kit = workshop()
+    westminster(kit)
+    thames(kit, trees)
+    // Step back the plant rooms on distant Overture towers.
+    const blocks = new Float32Array(towersBin)
+    for (let i = 0; i < blocks.length; i += 6) {
+      const [x, z, w, d, angle, h] = blocks.subarray(i, i + 6)
+      if (h < 60 || z > 300 || x < -1500 || z < -5700) continue
+      kit.box(x, h + 1.7, z, w * 1.7, 3.6, d * 1.8, 0x959896, angle)
+      kit.box(x + w * 0.17, h + 4.3, z, d * 0.9, 6 + (i % 5), d, 0x687079, angle)
+      if (i % 5 === 0) kit.box(x, h + 12, z, 0.71, 21, 0.71, 0x656664)
+    }
+    roofscape(mesh, kit, city.id, lite)
+    kit.build(group)
+  }
+  if (city.id === 'paris') {
+    const tower = workshop(true)
+    eiffel(tower)
+    tower.build(group)
+    const banks = workshop()
+    seine(banks, trees)
+    roofscape(mesh, banks, city.id, lite)
+    banks.build(group)
+  }
+  const leaves = city.id !== 'new-york'
+  if (leaves) {
+    const count = trees.length
+    for (let j = 0; j < count; ++j) {
+      const t = trees[j]
+      if (t.x > -800 || t.width < 7) continue
+      for (let i = 0; i < (lite ? 2 : 4); i++) {
+        const a = t.angle + i * 1.57
+        trees.push({
+          ...t,
+          x: t.x + Math.cos(a) * t.width * 0.33,
+          z: t.z + Math.sin(a) * t.depth * 0.31,
+          y: t.y + t.height * (0.11 + Math.sin(j + i) * 0.13),
+          width: t.width * 0.59,
+          depth: t.depth * 0.66,
+          height: t.height * 0.68,
+        })
+      }
+    }
+  }
+  group.add(instances(new THREE.IcosahedronGeometry(0.5, lite ? 0 : 1), trees, leaves))
   return { group, texture }
 }
