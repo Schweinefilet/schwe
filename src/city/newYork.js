@@ -508,6 +508,13 @@ export const NY_PLINTH_FRAG = /* glsl */ `
       float laneMask = smoothstep(0.9, 0.4, abs(fract((dv + 10.0) / 3.4) - 0.5) * 3.4);
       float far = smoothstep(0.25, 0.7, max(fwidth(x), fwidth(dv / 3.4)));
       float lit = mix(car * laneMask, 0.035 * density, far) * moving;
+      #ifdef PHOTO_GROUND
+        // Unresolved headlights still cluster at intersections. Break up the
+        // otherwise unbroken bars of light in the view straight up the island.
+        float block = (q.x - dir * uTime * 5.0) / 67.0;
+        float flow = mix(hash21(vec2(floor(block), a.x)), hash21(vec2(floor(block) + 1.0, a.x)), smoothstep(0.2, 0.8, fract(block)));
+        lit *= mix(1.0, 0.08 + flow * flow * 1.5, far);
+      #endif
       float tail = smoothstep(-0.25, 0.25, dir * north);
       vec3 c = mix(vec3(1.0, 0.95, 0.86) * 2.2, vec3(1.0, 0.07, 0.03) * 2.0, tail);
       // An avenue starts and ends in a fade, not a cut.

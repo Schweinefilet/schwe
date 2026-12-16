@@ -715,3 +715,22 @@ Drawing (src/scenes/PuddleRain.jsx, Puddle.jsx)
 - Rejected: the Thames's tide (no tide in the one weather reading, and a second request or invented constants are against the rules; the foreshore is two or three pixels tall from here), SMAA, the froxel fog, cascaded and soft shadows, interior mapping, global illumination, GTAO (2.6% at noon, 1.0% on the overcast frame, +94 / +84 ms on llvmpipe).
 - What still looks fake: flat facades; flat-topped terraces where every aerial photograph shows rows of slate ridges (OSM maps few of their roofs); no street trees; the towers reflect one sky, not each other; the night's lamps a gold glow where the photographs show white points; no rain curtains.
 - Frame rate: not measured on real hardware. llvmpipe, 1920 x 1080, noon / night: the studio's London 331 / 415 ms, the full photoreal stack 766 / 649 in the replay and 771 / 689 for the final build. New York before and after this change 838 / 827 and 847 / 804 ms, Paris 832 / 728 and 809 / 746 (two runs each): unchanged within noise. The 30 fps target at 1080p is unverified for all three cities.
+
+## 2026-12-15 — Framing the three live views
+
+The [December review](docs/cinema.md) records the references, paired screenshots, measurements and
+limits. The photographic camera now has its own compositions. New York follows the island from the
+harbour, London keeps the Eye and the Thames bend in view across aspect ratios, and Paris brings
+the tower forward. The plaster studio keeps its own rig. A photographic switch preloads the selected
+city during the fade and waits for its first frame before returning.
+
+Aerial perspective now varies with distance relative to the subject. Map-derived roof heights
+occlude the glass. Instanced roof details and foliage use existing triangles and cover masks.
+These details, traffic and lamp patterns are visual treatments. No source geography or weather
+readings change. Fast precipitation draws after temporal filtering. Shore lighting works even on
+lite, which skips the large reflection copy. The volume and shadow caches keep the steady cost down.
+
+Reserve handwriting for the name. The corner shows current temperature, place, local time and
+condition. Forecast contains the apparent temperature, range and full detail. The credits remain
+visible and a failed model still leaves the forecast available. Browser checks cover focus,
+keyboard navigation, scroll, narrow screens and repeated changes of city.

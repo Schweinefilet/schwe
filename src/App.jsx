@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useRef, useState } from 'react'
 import { CITIES, cityById } from './city/cities.js'
 import Stage from './city/Stage.jsx'
+import { preloadCity } from './city/real/RealCity.jsx'
 import { fetchCities } from './content/cityWeather.js'
 import { detectQuality } from './core/quality.js'
 import CityPanel from './ui/CityPanel.jsx'
@@ -28,13 +29,26 @@ const isReal = (id) => REAL && (id === 'new-york' || id === 'paris' || id === 'l
 // The city in the address (#london) or the first.
 const fromHash = () => cityById(location.hash.slice(1))?.id ?? cityById(params.get('city'))?.id ?? CITIES[0].id
 
+// Weather remains usable after a failed model download or WebGL initialization.
+class SceneBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error) { this.props.onFailure(error) }
+  render() { return this.state.failed ? null : this.props.children }
+}
+
 export default function App() {
   const [cityId, setCityId] = useState(fromHash)
   const [quality, setQuality] = useState(null)
   const [ready, setReady] = useState(false)
   const [weather, setWeather] = useState(null)
   const [status, setStatus] = useState('reading')
-  const [veiled, setVeiled] = useState(false)
+  const [selected, setSelected] = useState(fromHash)
+  const [painted, setPainted] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const noModel = failed || (quality && !quality.webgl)
+  const fade = !noModel && (isReal(selected) || reducedMotion)
+  const veiled = fade && (selected !== cityId || (isReal(cityId) && painted !== cityId))
   const readAt = useRef(0)
 
   useEffect(() => {
@@ -77,32 +91,36 @@ export default function App() {
     }
   }, [])
 
-  const select = useCallback(
-    (id) => {
-      if (id === cityId) return
-      history.replaceState(null, '', `#${id}`)
-      // Reduced motion: no swing across the studio. The picture dips out, changes, and comes back. So does
-      // a change to or from a photoreal city, which shares no floor with the studio or the other.
-      if (reducedMotion || isReal(id) || isReal(cityId)) {
-        setVeiled(true)
-        setTimeout(() => {
-          setCityId(id)
-          setTimeout(() => setVeiled(false), 120)
-        }, 320)
-      } else setCityId(id)
-    },
-    [cityId]
-  )
+  // Start loading during the fade. A second choice cancels the pending switch.
+  // Reveal a photograph only when the destination has actually drawn a frame.
+  const select = useCallback((id) => {
+    history.replaceState(null, '', `#${id}`)
+    setSelected(id)
+  }, [])
+
+  useEffect(() => {
+    if (selected === cityId) return
+    if (!fade) {
+      setCityId(selected)
+      return
+    }
+    if (isReal(selected)) preloadCity(cityById(selected))
+    const timer = setTimeout(() => {
+      setPainted(null)
+      setCityId(selected)
+    }, reducedMotion ? 140 : 360)
+    return () => clearTimeout(timer)
+  }, [selected, cityId, fade])
 
   // Left and right step through the cities.
   useEffect(() => {
-    const step = (by) => select(CITIES[(CITIES.findIndex((c) => c.id === cityId) + by + CITIES.length) % CITIES.length].id)
+    const step = (by) => select(CITIES[(CITIES.findIndex((c) => c.id === selected) + by + CITIES.length) % CITIES.length].id)
     const onKey = (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
       if (document.querySelector('.wx-panel')) return
       step(e.key === 'ArrowRight' ? 1 : -1)
     }
-    const onHash = () => setCityId(fromHash())
+    const onHash = () => setSelected(fromHash())
     // A swipe across the picture does the same (not one that starts on a control or in the panel).
     let down = null
     const onDown = (e) => (down = e.target.closest('button, a, .wx-panel') ? null : { x: e.clientX, y: e.clientY })
@@ -124,24 +142,29 @@ export default function App() {
       window.removeEventListener('pointerdown', onDown)
       window.removeEventListener('pointerup', onUp)
     }
-  }, [cityId, select])
+  }, [selected, select])
 
-  const onReady = useCallback(() => setReady(true), [])
+  const onReady = useCallback((id) => {
+    setReady(true)
+    setPainted(id)
+  }, [])
   const onTone = useCallback((tone) => (document.documentElement.dataset.tone = tone), [])
 
   const shown = fake ? { ...weather, [cityId]: { current: fake, hourly: null, daily: null, nowcast: null, air: null } } : weather
-  const noModel = quality && !quality.webgl
   return (
     <>
-      {quality?.webgl && (
-        <Stage cityId={cityId} real={isReal(cityId)} weather={shown} lite={quality.lite} still={reducedMotion} className={veiled ? 'stage is-veiled' : 'stage'} onReady={onReady} onTone={onTone} />
+      {quality?.webgl && !failed && (
+        <SceneBoundary onFailure={() => setFailed(true)}>
+          <Stage cityId={cityId} real={isReal(cityId)} weather={shown} lite={quality.lite} still={reducedMotion} className={veiled && ready ? 'stage is-veiled' : 'stage'} onReady={onReady} onTone={onTone} />
+        </SceneBoundary>
       )}
-      {noModel && <p className="no-model">This browser cannot draw the models (no WebGL). The weather below is live all the same.</p>}
-      {(ready || noModel) && <CityPanel cityId={cityId} onSelect={select} weather={shown} status={fake ? 'read' : status} />}
+      {noModel && <p className="no-model">The city view is unavailable. You can still check the weather.</p>}
+      {(ready || noModel) && <CityPanel cityId={cityId} selected={selected} onSelect={select} weather={shown} status={fake ? 'read' : status} />}
+      {veiled && ready && <div className="switching" role="status">Loading {cityById(selected).name}…</div>}
       <div className={`loader${ready || noModel ? ' is-done' : ''}`} aria-hidden={ready || noModel}>
         <div>
           <div className="loader__name">schwe</div>
-          <div className="loader__note">setting up the model</div>
+          <div className="loader__note">Loading {cityById(selected).name}…</div>
         </div>
       </div>
     </>

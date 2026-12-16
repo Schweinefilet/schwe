@@ -1,5 +1,7 @@
 # Reference photographs for the photoreal New York
 
+> This study records the November views. See the [December review](cinema.md) for the revised camera settings, comparisons and hardware measurements.
+
 Twelve real photographs of Manhattan, all from the south or south-west over the harbour, the direction the
 site's New York view looks from (bearing 35 degrees, north-north-east up the island, 14 degrees down for
 a landscape window, 24 for a portrait one; src/city/cities.js). They are looked at next to the

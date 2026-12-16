@@ -1,0 +1,179 @@
+import * as THREE from 'three'
+
+// A small local height field for glass reflections, built from the loaded mesh. The
+// context map deliberately omits this area. X east, Z south, 8 m cells, 2 m per level.
+const SIZE = 1024
+const CELL = 8
+
+export function roofField(mesh, city) {
+  const { position, bake, top } = mesh.geometry.attributes
+  const indices = mesh.geometry.index.array
+  const e = mesh.matrixWorld.elements
+  const pixels = new Uint8Array(SIZE * SIZE)
+  const fittings = []
+  const diagonals = new Map()
+  const ridges = []
+  const x = (i) => position.getX(i) * e[0] + e[12]
+  const y = (i) => position.getY(i) * e[5] + e[13]
+  const z = (i) => position.getZ(i) * e[10] + e[14]
+  const grid = (u) => Math.floor(u / CELL + SIZE / 2)
+  const landmarkMask = city === 'new-york' ? 15 : 31
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i], b = indices[i + 1], c = indices[i + 2]
+    const h = y(a)
+    if (h < 6 || Math.abs(h - y(b)) > 0.3 || Math.abs(h - y(c)) > 0.3 || bake.getZ(a) < 0.75) continue
+    const ax = x(a), az = z(a), bx = x(b), bz = z(b), cx = x(c), cz = z(c)
+    const ux = bx - ax, uz = bz - az, vx = cx - ax, vz = cz - az
+    const area2 = uz * vx - ux * vz
+    if (area2 < 12) continue
+    const x0 = Math.max(0, grid(Math.min(ax, bx, cx)))
+    const x1 = Math.min(SIZE - 1, grid(Math.max(ax, bx, cx)))
+    const z0 = Math.max(0, grid(Math.min(az, bz, cz)))
+    const z1 = Math.min(SIZE - 1, grid(Math.max(az, bz, cz)))
+    const level = Math.min(255, Math.round(h / 2))
+    for (let j = z0; j <= z1; j++) {
+      const dz = (j + 0.5 - SIZE / 2) * CELL - az
+      for (let k = x0; k <= x1; k++) {
+        const dx = (k + 0.5 - SIZE / 2) * CELL - ax
+        const v = dx * uz - dz * ux
+        const u = dz * vx - dx * vz
+        if (u < 0 || v < 0 || u + v > area2) continue
+        const p = j * SIZE + k
+        pixels[p] = Math.max(pixels[p], level)
+      }
+    }
+    // Small-scale architectural texture, never added to surveyed landmarks or pitched
+    // roofs. Inscribe each piece inside one roof triangle, including on concave blocks.
+    if ((top.getY(a) & landmarkMask) || h < top.getX(a) - 0.5 || h < 9) continue
+    const ab = Math.hypot(ux, uz), ac = Math.hypot(vx, vz), bc = Math.hypot(bx - cx, bz - cz)
+    const perimeter = ab + ac + bc
+    const radius = area2 / perimeter
+    const seed = bake.getY(a)
+    // A matched pair of right triangles is a rectangular patch, even on
+    // a building with a courtyard. Use the actual eaves and align the pitch
+    // with its longer edge. Do not touch sloping or landmark geometry.
+    if (city !== 'new-york' && h < (city === 'london' ? 18 : 30) && radius > 1.3) {
+      const [u, v, w] = ab > ac && ab > bc ? [a, b, c] : ac > bc ? [c, a, b] : [b, c, a]
+      const key = Math.min(u, v) * position.count + Math.max(u, v)
+      const d = diagonals.get(key)
+      if (d == null) diagonals.set(key, w)
+      else if (Math.hypot(x(u) + x(v) - x(w) - x(d), z(u) + z(v) - z(w) - z(d)) < 1.2) {
+        const long = Math.max(ab, ac, bc)
+        const side = Math.min(ab, ac, bc)
+        if (side < 23 && long < 65 && Math.abs(ab*ab + ac*ac + bc*bc - 2*long*long) < 0.12 * area2) {
+          const dist = (i, j) => Math.hypot(x(i) - x(j), z(i) - z(j))
+          const end = dist(u, w) > dist(v, w) ? u : v
+          const length = dist(end, w)
+          const height = Math.min(side * 0.24, city === 'london' ? 3.4 : 2.6)
+          ridges.push({ x: (x(u) + x(v)) / 2, z: (z(u) + z(v)) / 2, y: h - 0.12,
+            angle: Math.atan2(z(w) - z(end), x(end) - x(w)), width: length, depth: side, height,
+            shade: city === 'london' ? 0x51555a : seed > 0.3 ? 0x86888a : 0x515561 })
+        }
+      }
+    }
+    if (radius < 1.6 || seed < 0.15) continue
+    const px = ax + (ux * ac + vx * ab) / perimeter
+    const pz = az + (uz * ac + vz * ab) / perimeter
+    const angle = ab < ac ? Math.atan2(-uz, ux) : Math.atan2(-vz, vx)
+    const chimney = city !== 'new-york' && h < 35
+    const width = Math.min(1.5 * radius, chimney ? 3.6 : 5 + seed * 9)
+    const height = chimney ? 1.7 + seed : Math.min(width * 0.6, 2.2 + seed * 3)
+    fittings.push({ x: px, y: h + height / 2 - 0.1, z: pz, angle, width, depth: width * 0.6, height, shade: chimney ? 0x8b7565 : seed > 0.6 ? 0xb0afaa : 0x656469 })
+  }
+  const texture = new THREE.DataTexture(pixels, SIZE, SIZE, THREE.RedFormat)
+  texture.magFilter = texture.minFilter = THREE.LinearFilter
+  texture.needsUpdate = true
+  return { texture, fittings, ridges }
+}
+
+// Scatter foliage only on mapped green space. The cover channels encode parks
+// and woodland separately. This is texture within those areas, not a tree survey.
+function canopy(cover, ground, city, lite) {
+  const step = lite ? 16 : 10
+  const canvas = document.createElement('canvas')
+  const w = canvas.width = Math.ceil(city.halfLength * 2 / step)
+  const h = canvas.height = Math.ceil(city.halfWidth * 2 / step)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const read = (image) => {
+    ctx.drawImage(image, 0, 0, w, h)
+    return ctx.getImageData(0, 0, w, h).data
+  }
+  const green = read(cover.image)
+  const base = read(ground.image)
+  const trees = []
+  const a = city.axisBearing * Math.PI / 180
+  const sin = Math.sin(a), cos = Math.cos(a)
+  let state = 42
+  const rand = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296)
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const p = (j * w + i) * 4
+      if (base[p + 1] > 10 || base[p] < 110 || rand() > (green[p + 1] + 0.37 * green[p]) / 255) continue
+      const u = ((i + rand()) / w * 2 - 1) * city.halfLength
+      const v = ((j + rand()) / h * 2 - 1) * city.halfWidth
+      const width = 5 + rand() * 8
+      trees.push({ x: u * sin + v * cos, z: -u * cos + v * sin, y: width * 0.55, angle: rand() * Math.PI, width, depth: width * (0.75 + rand() * 0.5), height: width * (0.72 + rand() * 0.55), shade: rand() > 0.68 ? 0x50482d : 0x31422b })
+    }
+  }
+  return trees
+}
+
+function instances(geometry, items) {
+  const foliage = geometry.type === 'IcosahedronGeometry'
+  if (foliage) {
+    const points = geometry.attributes.position
+    for (let i = 0; i < points.count; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(points, i)
+      p.multiplyScalar(1 + 0.21 * Math.sin(p.x * 25 + p.y * 39 + p.z * 17))
+      points.setXYZ(i, p.x, p.y, p.z)
+    }
+  }
+  const material = new THREE.MeshStandardMaterial({ flatShading: !foliage, roughness: 0.94 })
+  if (foliage) {
+    // Stable dither at the edges of the crown as the camera moves.
+    material.alphaHash = true
+    material.opacity = 0.76
+  }
+  // These meshes share the cloud deck with the city. A direct sun on a grey day
+  // otherwise turns every chimney and treetop into a white specular point.
+  material.userData.sun = { value: 1 }
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDirect = material.userData.sun
+    shader.fragmentShader = 'uniform float uDirect;\n' + shader.fragmentShader.replace(
+      '#include <aomap_fragment>',
+      '#include <aomap_fragment>\nreflectedLight.directDiffuse *= uDirect; reflectedLight.directSpecular *= uDirect * 0.3;'
+    )
+  }
+  const mesh = new THREE.InstancedMesh(geometry, material, items.length)
+  const pose = new THREE.Object3D()
+  const color = new THREE.Color()
+  items.forEach((p, i) => {
+    pose.position.set(p.x, p.y, p.z)
+    pose.rotation.y = p.angle
+    pose.scale.set(p.width, p.height, p.depth)
+    pose.updateMatrix()
+    mesh.setMatrixAt(i, pose.matrix)
+    mesh.setColorAt(i, color.setHex(p.shade))
+  })
+  mesh.castShadow = mesh.receiveShadow = true
+  return mesh
+}
+
+export function detailLayer(mesh, cover, ground, city, lite) {
+  const { texture, fittings, ridges } = roofField(mesh, city.id)
+  const group = new THREE.Group()
+  group.position.set(...city.offset)
+  if (ridges.length) {
+    const roof = new THREE.BufferGeometry()
+    roof.setAttribute('position', new THREE.Float32BufferAttribute([
+      -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5,
+      -0.41, 1, 0, 0.41, 1, 0,
+    ], 3))
+    roof.setIndex([0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 3, 3, 5, 4, 3, 4, 0])
+    roof.computeVertexNormals()
+    group.add(instances(roof, ridges))
+  }
+  group.add(instances(new THREE.BoxGeometry(), lite ? fittings.filter((p) => p.width > 5) : fittings))
+  group.add(instances(new THREE.IcosahedronGeometry(0.5, lite ? 0 : 1), canopy(cover, ground, city, lite)))
+  return { group, texture }
+}

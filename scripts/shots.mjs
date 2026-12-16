@@ -65,6 +65,21 @@ export const SHOTS_BY_CITY = {
   ],
 }
 
+// Additional scenes are opt-in to keep the original stage comparisons stable.
+const extra = {
+  'new-york': ['11:56', '21:51', '17:00'],
+  london: ['07:35', '16:25', '12:00'],
+  paris: ['07:08', '16:25', '11:50'],
+}
+for (const [id, [rise, dusk, day]] of Object.entries(extra)) {
+  const add = (name, at, wx) => SHOTS_BY_CITY[id].push({ name, at: `2026-11-22T${at}:00Z`, wx })
+  add('sunrise', rise, 'clear')
+  add('twilight', dusk, 'clear')
+  add('snow', day, 'snow')
+  add('fog', day, 'fog')
+  if (id === 'new-york') add('overcast', day, 'overcast')
+}
+
 // Open-Meteo's `current` block for each kind of weather (the fields cityWeather.js reads).
 const CURRENT = {
   clear: { weather_code: 0, cloud_cover: 5, rain: 0, showers: 0, snowfall: 0, visibility: 30000, wind_speed_10m: 9, wind_direction_10m: 300, temperature_2m: 9, apparent_temperature: 7, relative_humidity_2m: 52, dew_point_2m: 0, precipitation: 0, pressure_msl: 1021, wind_gusts_10m: 18, uv_index: 2, is_day: 1 },
@@ -73,20 +88,29 @@ const CURRENT = {
   rain: { weather_code: 63, cloud_cover: 100, rain: 1.1, showers: 0, snowfall: 0, visibility: 12000, wind_speed_10m: 22, wind_direction_10m: 70, temperature_2m: 8, apparent_temperature: 4, relative_humidity_2m: 94, dew_point_2m: 7, precipitation: 1.1, pressure_msl: 1004, wind_gusts_10m: 40, uv_index: 0, is_day: 1 },
 }
 
-function forecast(at, wx) {
-  const t = new Date(at)
+CURRENT.snow = { ...CURRENT.overcast, weather_code: 73, snowfall: 0.6, temperature_2m: -1, apparent_temperature: -5, visibility: 5500 }
+CURRENT.fog = { ...CURRENT.overcast, weather_code: 45, relative_humidity_2m: 99, visibility: 650 }
+
+// The fixtures all fall in November, after the end of daylight saving.
+function forecast(at, wx, offset, zone) {
+  const t = new Date(Date.parse(at) + offset * 3600e3)
   const local = (d) => d.toISOString().slice(0, 16)
   const hours = Array.from({ length: 24 }, (_, i) => local(new Date(t.getTime() + i * 3600e3)))
   const days = Array.from({ length: 7 }, (_, i) => new Date(t.getTime() + i * 86400e3).toISOString().slice(0, 10))
   const c = CURRENT[wx]
+  const curve = (base) => hours.map((_, i) => base + Math.round(3 * (Math.cos(i * Math.PI / 12) - 1)))
   const one = {
     elevation: 10,
-    timezone_abbreviation: 'GMT',
+    timezone_abbreviation: zone,
     current: { time: local(t), interval: 900, ...c },
-    hourly: { time: hours, temperature_2m: hours.map(() => c.temperature_2m), apparent_temperature: hours.map(() => c.apparent_temperature), precipitation_probability: hours.map(() => (c.rain ? 90 : 0)), precipitation: hours.map(() => c.rain * 4), cloud_cover: hours.map(() => c.cloud_cover), relative_humidity_2m: hours.map(() => c.relative_humidity_2m), wind_speed_10m: hours.map(() => c.wind_speed_10m) },
+    minutely_15: {
+      time: Array.from({ length: 8 }, (_, i) => local(new Date(t.getTime() + i * 900e3))),
+      precipitation: [1, 1, 0.9, 0.75, 0.55, 0.3, 0.1, 0].map((v) => v * c.rain),
+    },
+    hourly: { time: hours, temperature_2m: curve(c.temperature_2m), apparent_temperature: curve(c.apparent_temperature), precipitation_probability: hours.map(() => (c.rain ? 90 : 0)), precipitation: hours.map(() => c.rain * 4), cloud_cover: hours.map(() => c.cloud_cover), relative_humidity_2m: hours.map(() => c.relative_humidity_2m), wind_speed_10m: hours.map(() => c.wind_speed_10m) },
     daily: { time: days, weather_code: days.map(() => c.weather_code), temperature_2m_max: days.map(() => 11), temperature_2m_min: days.map(() => 3), sunrise: days.map((d) => `${d}T06:50`), sunset: days.map((d) => `${d}T16:31`), daylight_duration: days.map(() => 34500), precipitation_sum: days.map(() => (c.rain ? 9 : 0)), precipitation_probability_max: days.map(() => (c.rain ? 90 : 0)), uv_index_max: days.map(() => 2), wind_speed_10m_max: days.map(() => 25) },
   }
-  return [one, one, one]
+  return one
 }
 
 // Fixes "now" at this moment: Date.now() and new Date() return it, everything else about Date and every
@@ -111,14 +135,14 @@ export async function fixClock(page, at) {
 export async function fixtureRoutes(page, at, wx) {
   const headers = { 'access-control-allow-origin': '*' }
   await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}], headers }))
-  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: forecast(at, wx), headers }))
+  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET')], headers }))
 }
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true })
-  const browser = await chromium.launch({ headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
+  const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   for (const shot of SHOTS_BY_CITY[CITY]) {
-    if (ONLY && !ONLY.split(',').includes(shot.name)) continue
+    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'twilight', 'snow', 'fog'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
     const page = await ctx.newPage()
     const errors = []
@@ -130,9 +154,15 @@ async function main() {
     if (!q.has('lite')) q.set('lite', '0')
     const url = `${URL_}?${q}#${CITY}`
     await page.goto(url)
-    await page.waitForSelector('.loader.is-done', { timeout: 180000 })
+    await page.waitForSelector('.loader.is-done', { state: 'attached', timeout: 180000 })
     // Let the look settle (weather eases in) and the shadow map draw.
     await page.waitForTimeout(Number(arg('settle', 9000)))
+    if (process.argv.includes('--panel')) {
+      await page.locator('.wx-more').click()
+      await page.waitForTimeout(900)
+    }
+    if (await page.locator('.no-model').count()) errors.push('Missing city view')
+    if (errors.length) process.exitCode = 1
     const file = path.join(OUT, `${shot.name}${TAG ? `-${TAG}` : ''}.${JPEG ? 'jpg' : 'png'}`)
     await page.screenshot(JPEG ? { path: file, type: 'jpeg', quality: 88 } : { path: file })
     console.log(file, errors.length ? `console errors: ${errors.join(' | ')}` : 'no console errors')

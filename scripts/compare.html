@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>schwe · Rendering study</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #0d1118; color: #edf1f6; font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 2000px; margin: auto; padding: 2vh 2.5vw; }
+  header, nav, footer, .views, fieldset { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header, footer { justify-content: space-between; }
+  h1 { font-size: 1.06rem; font-weight: 500; letter-spacing: -.02em; margin: .5em 0 }
+  h1 em { font: italic 1.6rem Georgia, serif; margin-right: .5em; color: #ffdfb6 }
+  select, button, a { font: inherit; color: inherit; }
+  fieldset { border: 1px solid #46505d; border-radius: 9px; gap: 0; margin: 0; padding: 2px; }
+  select, button { cursor: pointer; border: 0; border-radius: 7px; padding: .5rem .8rem; background: transparent; }
+  select { border: 1px solid #46505d; background: #171e28; padding: .6rem; }
+  :focus-visible { outline: 2px solid #b9d1fd; outline-offset: 3px; }
+  button:hover { background: #222e40; }
+  button[aria-pressed=true] { background: #ffdfb6; color: #121a24; }
+  .views { margin: 1.8vh 0; justify-content: center; align-items: stretch; flex-wrap: nowrap; }
+  figure { margin: 0; min-width: 0; text-align: center; }
+  img { width: auto; height: auto; max-width: 100%; max-height: 74vh; vertical-align: top; }
+  figcaption { margin: .55em auto 0; font-size: .82rem; color: #d1d9e3; }
+  footer { font-size: .8rem; color: #adb9c9; }
+  @media(max-width:800px) {
+    main { padding: 12px; }
+    nav { gap: 8px; font-size: .87rem; }
+    .views:not(.phone) { flex-wrap: wrap; }
+    .views { gap: 8px; }
+    button { padding: .5rem .65rem; }
+    footer span + span { display: none; }
+  }
+</style>
+<main>
+  <header>
+    <h1><em>schwe</em> Rendering study</h1>
+    <nav aria-label="Choose a comparison">
+      <label><select aria-label="City" id="city">
+        <option value="new-york">New York</option><option value="london">London</option><option value="paris">Paris</option>
+      </select></label>
+      <label><select aria-label="Scene" id="shot">
+        <option value="noon">Noon</option><option value="golden">Golden hour</option>
+        <option value="sunrise">Sunrise</option><option value="twilight">Twilight</option>
+        <option value="night">Night</option><option value="overcast">Overcast</option>
+        <option value="rain">Rain</option><option value="fog">Fog</option><option value="snow">Snow</option>
+        <option value="noon-phone">Phone · noon</option><option value="night-phone">Phone · night</option>
+        <option value="rain-phone">Phone · rain</option><option value="noon-panel">Forecast</option><option value="rain-panel-phone">Phone · forecast</option>
+      </select></label>
+      <fieldset aria-label="View">
+        <button value="before">Before</button><button value="after">After</button><button value="both">Pair</button>
+      </fieldset>
+    </nav>
+  </header>
+  <section aria-label="Screenshots" class="views" aria-live="polite"></section>
+  <footer>
+    <span>42 pairs · Fixed November sun and test weather · Select an image for its full resolution</span>
+    <span>← → scenes &nbsp; · &nbsp; B before &nbsp; A after &nbsp; P pair</span>
+  </footer>
+</main>
+<script>
+  const city = document.querySelector('#city')
+  const shot = document.querySelector('#shot')
+  const views = document.querySelector('.views')
+  const buttons = [...document.querySelectorAll('button')]
+  const [id, scene, mode] = location.hash.slice(1).split('/')
+  if ([...city.options].some(o => o.value === id)) city.value = id
+  if ([...shot.options].some(o => o.value === scene)) shot.value = scene
+  let view = buttons.some(b => b.value === mode) ? mode : 'both'
+  function paint() {
+    views.replaceChildren()
+    views.classList.toggle('phone', shot.value.endsWith('-phone'))
+    for (const b of buttons) b.setAttribute('aria-pressed', String(b.value === view))
+    for (const side of view === 'both' ? ['before','after'] : [view]) {
+      const figure = document.createElement('figure')
+      const link = document.createElement('a')
+      const img = new Image()
+      const caption = document.createElement('figcaption')
+      caption.textContent = side === 'before' ? 'Before' : 'After'
+      img.alt = [caption.textContent, city.selectedOptions[0].text, shot.selectedOptions[0].text].join(' · ')
+      img.src = link.href = side + '/' + city.value + '/' + shot.value + '.jpg'
+      link.append(img)
+      figure.append(link, caption)
+      views.append(figure)
+    }
+    history.replaceState(null,'','#' + [city.value,shot.value,view].join('/'))
+  }
+  city.onchange = shot.onchange = paint
+  for (const b of buttons) b.onclick = () => { view = b.value; paint() }
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.target.tagName === 'SELECT') return
+    const shortcut = { b:'before', a:'after', p:'both' }[e.key]
+    if (shortcut) view = shortcut
+    else if (['ArrowLeft','ArrowRight'].includes(e.key)) {
+      const n = shot.options.length
+      shot.selectedIndex = (shot.selectedIndex + (e.key === 'ArrowRight' ? 1 : -1) + n) % n
+    } else return
+    paint()
+  })
+  paint()
+</script>
+</html>

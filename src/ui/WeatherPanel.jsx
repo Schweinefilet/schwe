@@ -23,24 +23,27 @@ export default function WeatherPanel({ city, time, label, tempC, detail, onClose
   const today = detail.daily
 
   useEffect(() => {
-    const opener = document.activeElement
-    closeRef.current.focus()
+    closeRef.current.focus({ preventScroll: true })
     const onKey = (e) => {
       if (e.key === 'Escape') return onClose()
       if (e.key === 'Tab') {
+        const panel = closeRef.current.closest('.wx-panel')
+        const chart = panel.querySelector('.wx-hours')
+        const cycle = [closeRef.current, panel, chart].filter(Boolean)
+        const i = cycle.indexOf(document.activeElement)
         e.preventDefault()
-        closeRef.current.focus()
+        const next = cycle[(i + (e.shiftKey ? -1 : 1) + cycle.length) % cycle.length]
+        next.focus({ preventScroll: next === closeRef.current })
       }
     }
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
-      opener?.focus?.()
     }
   }, [onClose])
 
   return (
-    <div className="wx-panel" role="dialog" aria-modal="true" aria-label={`Weather in ${city?.name}`}>
+    <div className="wx-panel" tabIndex={0} role="dialog" aria-modal="true" aria-label={`Weather in ${city?.name}`}>
       {/* Outside the cards (their transforms would hold a fixed child): where "more weather" was. */}
       <button ref={closeRef} type="button" className="wx-close" onClick={onClose}>
         <svg
@@ -55,7 +58,7 @@ export default function WeatherPanel({ city, time, label, tempC, detail, onClose
         >
           <path d="M3.5 3.5l9 9m0-9l-9 9" />
         </svg>
-        close
+        Close
       </button>
       <section className="wx-card wx-head" style={{ '--i': 0 }}>
         <div className="city-type__name">{city?.name}</div>
@@ -67,7 +70,7 @@ export default function WeatherPanel({ city, time, label, tempC, detail, onClose
         {detail?.hourly && <p className="wx-head__outlook">{outlook(detail.hourly)}</p>}
         {tempC != null && (
           <div className="wx-head__temp">
-            <span className="wx-head__deg">{round(tempC)}°</span>
+            <span className="wx-head__deg">{round(tempC)}°<small>C</small></span>
             <span className="wx-head__aside meta">
               {cur?.feelsC != null && <span>feels like {round(cur.feelsC)}°</span>}
               {today && (
@@ -111,7 +114,7 @@ export default function WeatherPanel({ city, time, label, tempC, detail, onClose
         </Card>
       )}
 
-      {today?.sunrise?.[0] && (
+      {today?.sunrise?.[0] && today?.sunset?.[0] && (
         <Card area="sun" i={5} title="sun" note={daylight(today.daylightS[0])}>
           <SunArc rise={minutesOf(today.sunrise[0])} set={minutesOf(today.sunset[0])} nowMin={minutesOf(time)} />
           {sunDown(today, time) && <div className="wx-sun__note meta">{sunDown(today, time)}</div>}

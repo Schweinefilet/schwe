@@ -1,14 +1,14 @@
 import * as THREE from 'three'
 import { NIGHTS, cityClock, patch, plasterUniforms } from '../plaster.js'
 import { CLOUDS_GLSL } from './clouds.js'
-import { LONDON_FACADE, LONDON_GROUND, LONDON_SELECT } from './london.js'
+import { LONDON_FACADE, LONDON_GLOW, LONDON_GROUND, LONDON_SELECT } from './london.js'
 import { NEW_YORK_GROUND, PARIS_FACADE, PARIS_GROUND } from './paris.js'
 
-// The photoreal New York's materials: the buildings, and the ground (streets, parks, water) with its
+// The photographic renderer's materials: the buildings, and the ground (streets, parks, water) with its
 // reflections. Physically based throughout (three's MeshStandardMaterial and MeshPhysicalMaterial: GGX
 // specular, Lambert diffuse; Karis, "Real Shading in Unreal Engine 4", 2013), with their inputs made here,
 // procedurally, from what the model knows about each building at load (height, office or homes, its
-// seed) and the ground maps (occlusion, water, parks and trees). No textures. Albedos are in the ranges of
+// seed) and the ground maps (occlusion, water, parks and trees). No photographic textures. Albedos are in the ranges of
 // measured materials (Lagarde and de Rousiers, "Moving Frostbite to Physically Based Rendering 3.0",
 // 2014, the albedo chart): brick 0.2 to 0.35, limestone 0.4 to 0.55, asphalt 0.05 to 0.12, tar roofs
 // 0.07, cool-roof coating 0.5 to 0.6.
@@ -24,6 +24,7 @@ export const realUniforms = {
   uCloudH: { value: 1500 }, // metres
   uCloudShift: { value: new THREE.Vector2() }, // km
   uCloudOpacity: { value: 0.9 },
+  uSnow: { value: 0 },
   uWetness: { value: 0 },
   uNightGain: { value: 1 },
   uWindowGain: { value: 0.45 },
@@ -43,6 +44,7 @@ const REAL_COMMON = /* glsl */ `
   uniform float uCloudH;
   uniform vec2 uCloudShift;
   uniform float uCloudOpacity;
+  uniform float uSnow;
   uniform float uWetness;
   uniform float uNightGain;
   uniform float uWindowGain;
@@ -77,6 +79,22 @@ const REAL_COMMON = /* glsl */ `
 
 const FACADE = /* glsl */ `
   ${REAL_COMMON}
+
+  uniform sampler2D uHeights;
+  // Trace the reflected direction through a low-resolution roof field. Only the
+  // sky occlusion is inferred here, never a second rendering of the city.
+  float skyline(vec3 p, vec3 dir) {
+    float mask = 0.0;
+    float dist = 19.0;
+    for (int i = 0; i < 9; i++) {
+      vec3 q = p + dir * dist;
+      if (max(abs(q.x), abs(q.z)) >= 4096.0) break;
+      float h = 510.0 * textureLod(uHeights, q.xz / 8192.0 + 0.5, 0.0).r;
+      mask = max(mask, smoothstep(q.y - 6.0, q.y + 12.0, h));
+      dist *= 1.48;
+    }
+    return mask;
+  }
 
   // Masonry: red brick, brownstone, buff brick, limestone, white glazed brick and stucco, grey concrete,
   // sooty dark brick. Linear albedo.
@@ -184,44 +202,103 @@ const NEW_YORK_SELECT = /* glsl */ `
 // coverage, so the pixel's mean is the studio's calibrated gold (DECISIONS.md 2026-11-21), and the night's
 // window dimming (uWindowGain) does not apply to it. Without this the TAA averaged it to a faint ghost
 // where the Saint-Cloud photograph (08) shows the brightest thing in the frame.
-const PARIS_TOWER_GLOW = /* glsl */ `
-  if (vLandmark == 1) totalEmissiveRadiance /= max(eiffelCov * uWindowGain, 0.05);`
+const PARIS_GLOW = /* glsl */ `
+  if (vLandmark == 1) totalEmissiveRadiance *= mix(0.75, 1.85, eiffelCov) / max(0.7, uWindowGain);
+  if (vLandmark > 1) totalEmissiveRadiance *= stoneWash;`
 const PARIS_SELECT = /* glsl */ `
   float eiffelCov = 1.0;
+  float stoneWash = 1.0;
   if (vBake.z < 0.25) fm = Mat(vec3(0.4, 0.37, 0.32), 0.75, 0.0, 0.6);
   else if (vLandmark == 1) {
     eiffelCov = paEiffelCover(pc, nWorld);
-    if (hash21(gl_FragCoord.xy + uFrame * vec2(17.31, 7.77)) > eiffelCov) discard;
+    // Stratification keeps the temporal average stable over eight samples.
+    float sampleAt = fract(hash21(floor(gl_FragCoord.xy)) + uFrame * 0.375);
+    if (sampleAt > eiffelCov) discard;
     fm = Mat(EIFFEL_PAINT, 0.6, 0.0, 0.0);
-  } else fm = parisFacade(pc, nWorld, vBake.y, vTop, step(0.5, vKind.x), vLandmark);`
+  } else fm = parisFacade(pc, nWorld, vBake.y, vTop, step(0.5, vKind.x), vLandmark);
+  // Stone piers and recessed windows interrupt the floodlights along the Seine.
+  if (vLandmark > 1 && vLandmark != 3 && vLandmark != 12 && abs(nWorld.y) < 0.18 && pc.y < 48.0) {
+    vec2 axis = normalize(vec2(-nWorld.z, nWorld.x));
+    vec2 bay = vec2(dot(pc.xz, axis), pc.y) / vec2(5.4, 5.8);
+    vec2 fw = max(fwidth(bay), vec2(1e-4));
+    float opening = pulse(bay.x, fw.x, 0.5) * pulse(bay.y, fw.y, 0.68);
+    float band = pulse(bay.y + 0.14, fw.y, 0.12);
+    float pier = pulse(bay.x + 0.31, fw.x, 0.17);
+    stoneWash = 0.61 + 0.33 * pier + 0.16 * band - 0.54 * opening;
+    fm.albedo *= stoneWash;
+  }`
 
 // Each city's own pieces: its facade code (after New York's FACADE, whose Mat and helpers it uses), how a
 // fragment picks its material, what follows the night's light, its ground palette, and the surroundings'
 // relief march (the slab's height and its steps: the lower the view, the longer the slant through the slab).
 const CITY_GLSL = {
   'new-york': { facade: '', select: NEW_YORK_SELECT, afterNight: '', ground: NEW_YORK_GROUND, relief: ['40.0', 20] },
-  paris: { facade: PARIS_FACADE, select: PARIS_SELECT, afterNight: PARIS_TOWER_GLOW, ground: PARIS_GROUND, relief: ['30.0', 36] },
-  london: { facade: LONDON_FACADE, select: LONDON_SELECT, afterNight: '', ground: LONDON_GROUND, relief: ['30.0', 36] },
+  paris: { facade: PARIS_FACADE, select: PARIS_SELECT, afterNight: PARIS_GLOW, ground: PARIS_GROUND, relief: ['30.0', 36] },
+  london: { facade: LONDON_FACADE, select: LONDON_SELECT, afterNight: LONDON_GLOW, ground: LONDON_GROUND, relief: ['30.0', 36] },
 }
 
 // What the buildings' fragment shader does with it, after three's colour and roughness chunks.
 const facadeApply = (city) => /* glsl */ `
-  vec3 nWorld = normalize(cross(dFdx(vModel), dFdy(vModel)));
-  vec3 pc = vModel - uOrigin;
+  vec3 nWorld = normalize(cross(dFdx(vLocal), dFdy(vLocal)));
+  vec3 pc = vLocal;
   Mat fm;
   ${CITY_GLSL[city].select}
+  ${city === 'new-york' ? '' : `
+  // Use the deck axis and road flag already measured for the night traffic.
+  if ((vFlags & 1) != 0 && vBake.z < 0.25 && vKind.y > 0.5 && nWorld.y > 0.65) {
+    float a = vKind.x * 3.14159265;
+    vec2 dir = vec2(cos(a), sin(a));
+    float across = mod(dot(pc.xz, vec2(-dir.y, dir.x)) - vKind.z * 64.0 + 32.0, 64.0) - 32.0;
+    float road = 1.0 - smoothstep(6.5, 8.0, abs(across));
+    vec3 cars = kitTraffic(dot(pc.xz, dir), across, dir, 2.0, ${city === 'paris' ? '1.0' : '0.0'}, vModel.xz);
+    fm.albedo = mix(fm.albedo, vec3(0.069, 0.07, 0.075) + 0.2 * cars, road);
+  }`}
+  // Large structural bays survive even when individual panes are subpixel.
+  vec2 axis = normalize(vec2(-nWorld.z, nWorld.x) + vec2(1e-6));
+  float along = dot(pc.xz, axis);
+  float pitch = mix(6.0, 10.0, fract(vBake.y * 13.7));
+  float footprint = max(0.001, dot(fwidth(pc.xz), abs(axis)));
+  float floorH = ${city === 'paris' ? '3.0' : '3.65'};
+  float floorPx = fwidth(pc.y) / floorH;
+  float level = pc.y / floorH;
+  float sill = pulse(level + 0.04, floorPx, 0.23);
+  float pier = pulse(along / pitch, footprint / pitch, 0.16);
+  float panel = hash21(vec2(floor(along / pitch), floor(level)) + vBake.y);
+  float resolved = 1.0 - smoothstep(0.55, 1.55, max(footprint / pitch, floorPx));
+  float glazing = 0.0;
+  if (abs(nWorld.y) < 0.45 && vTop > 8.0 && vBake.z > 0.75 && (vLandmark == 0 || vTop > 160.0)) {
+    glazing = (1.0 - smoothstep(0.16, 0.42, fm.rough)) * smoothstep(30.0, 85.0, vTop);
+    float structure = mix(sill, pier, step(0.52, fract(vBake.y * 39.0)));
+    float shade = mix(0.54, 1.28, panel);
+    fm.albedo *= mix(1.0, shade, resolved * (1.0 - structure));
+    fm.albedo *= 0.74 + 0.32 * pier + 0.28 * sill;
+    fm.albedo *= mix(0.65, 1.0, smoothstep(0.0, 0.75, pc.y / vTop));
+    if (glazing > 0.0) {
+      vec3 ray = reflect(normalize(vModel - cameraPosition), nWorld);
+      float block = skyline(pc, ray);
+      glazing *= 1.0 - 0.82 * block;
+      fm.albedo *= mix(vec3(0.49, 0.52, 0.6), vec3(1.12, 1.35, 1.65), glazing);
+      fm.albedo += vec3(0.09, 0.105, 0.11) * (0.15 + 0.85 * glazing) * structure;
+    }
+  }
   // Rain: water fills the pores (darker) and films the surface (smoother); roofs pond (Lagarde, "Water
   // drop 3b: physically based wet surfaces", 2013).
   float wetF = uWetness * fm.porous;
   fm.albedo *= mix(1.0, 0.55, wetF);
   fm.rough = mix(fm.rough, nWorld.y > 0.9 ? 0.08 : 0.35, uWetness * mix(0.6, 1.0, step(0.9, nWorld.y)) * step(0.01, fm.porous));
+  // Light scattering from falling snow on upward-facing surfaces. No assumed snow depth.
+  fm.albedo = mix(fm.albedo, vec3(0.76, 0.8, 0.83), uSnow * 0.62 * smoothstep(0.45, 1.0, nWorld.y));
   diffuseColor.rgb = fm.albedo;
   roughnessFactor = fm.rough;
   metalnessFactor = fm.metal;
   totalEmissiveRadiance += ${NIGHTS[city].night} * uNightGain * uWindowGain;
+  if (vLandmark == 0 && vBake.z > 0.75) {
+    float bank = hash21(vec2(floor(level / 3.0), floor(along / 18.0)) + vBake.y * 41.0);
+    totalEmissiveRadiance *= mix(0.23, 1.37, smoothstep(0.25, 0.75, bank));
+  }
   ${CITY_GLSL[city].afterNight}
   // The streets' own light after dark, at the foot of every wall.
-  totalEmissiveRadiance += uNight * uNightGain * uStreetGain * ${NIGHTS[city].street} * 0.07 * exp(-max(vModel.y, 0.0) / 20.0) * (1.5 - vBake.x);
+  totalEmissiveRadiance += uNight * uNightGain * uStreetGain * ${NIGHTS[city].street} * 0.05 * exp(-max(vModel.y, 0.0) / 20.0) * (1.5 - vBake.x);
 `
 
 // After the lights: the cloud layer's shadow on the sun, and the sky's reflection occluded where the
@@ -239,6 +316,7 @@ const REAL_POST = /* glsl */ `
     float so = clamp(pow(nv + ao, exp2(-16.0 * roughnessFactor - 1.0)) - 1.0 + ao, 0.0, 1.0);
     vec3 rw = reflect(-geometryViewDir, geometryNormal);
     float up = (inverseTransformDirection(rw, viewMatrix)).y;
+    reflectedLight.indirectSpecular *= mix(0.86, 2.1, glazing) * mix(1.0, 0.72 + panel * 0.48, resolved * glazing);
     reflectedLight.indirectSpecular *= so * mix(ao * ao, 1.0, smoothstep(0.05, 0.6, up));
   }
 `
@@ -247,17 +325,19 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
   const night = NIGHTS[city]
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, flatShading: true })
   if (plain) m.defines = { [night.plain]: '' }
-  m.userData.uniforms = { uOrigin: { value: new THREE.Vector3(...origin) }, ...cityClock[city], ...realUniforms }
+  m.userData.uniforms = { uHeights: { value: null }, uOrigin: { value: new THREE.Vector3(...origin) }, ...cityClock[city], ...realUniforms }
   m.userData.beginVertex = /* glsl */ `
     vBake = bake.rgb;
-    vModel = (modelMatrix * vec4(position, 1.0)).xyz;
+    // Derivatives of positions 80 km from the origin lose facade-scale detail.
+    vLocal = mat3(modelMatrix) * position + (modelMatrix[3].xyz - uOrigin);
+    vModel = vLocal + uOrigin;
     ${night.begin}
   `
   return patch(m, {
     key: `real-buildings:${city}${plain ? ':plain' : ''}`,
     ao: 'mix(0.25, 1.0, vBake.x)',
-    vertex: night.vert,
-    header: night.frag + FACADE + CITY_GLSL[city].facade,
+    vertex: night.vert + `\nuniform vec3 uOrigin; varying vec3 vLocal;`,
+    header: 'varying vec3 vLocal;\n' + night.frag + FACADE + CITY_GLSL[city].facade,
     emissive: facadeApply(city),
     post: REAL_POST,
   })
@@ -265,7 +345,7 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
 
 // ---------------------------------------------------------------------------------------------------
 // The ground: the plinth's top (ground map: r occlusion, g water; cover map: r parks and grass, g trees)
-// and, beyond it, open water.
+// and the broader context map beyond its edges.
 
 const groundHeader = (city) => /* glsl */ `
   ${REAL_COMMON}
@@ -289,8 +369,10 @@ const groundHeader = (city) => /* glsl */ `
   vec3 ctxNormal = vec3(0.0, 1.0, 0.0);
   float ctxHitY = 0.0;
   float ctxWall = 0.0;
+  vec2 ctxHit;
   uniform sampler2D uContext;
   uniform vec4 uCtxBox; // x0, x1, z0, z1 (world metres)
+  #define PHOTO_GROUND
   ${NIGHTS[city].plinth}
   // The city's palette (paris.js): paving, parks, the surroundings' walls and roofs, the water.
   ${CITY_GLSL[city].ground}
@@ -300,7 +382,15 @@ const groundHeader = (city) => /* glsl */ `
   // a normal from the heights round the pixel and a short march toward the sun for their shadows.
   // (World metres; Paris stands away from the floor's origin, New York at it.)
   vec2 ctxUv(vec2 xz) { return (xz${city === 'new-york' ? '' : ' - uOrigin.xz'} - uCtxBox.xz) / (uCtxBox.yw - uCtxBox.xz); }
-  float ctxHeight(vec2 uv) { float a = textureLod(uContext, uv, 0.0).a; return a * a * 400.0; }
+  // Do not extend the outermost row of buildings to the horizon.
+  float ctxWeight(vec2 uv) {
+    vec2 d = abs(uv - 0.5);
+    return 1.0 - smoothstep(0.46, 0.5, max(d.x, d.y));
+  }
+  float ctxHeight(vec2 uv) {
+    float a = textureLod(uContext, uv, 0.0).a;
+    return a * a * 400.0 * ctxWeight(uv);
+  }
 
   // Wind waves: a few directional octaves round the wind's heading, deep-water dispersion
   // (omega^2 = g k; Tessendorf, "Simulating Ocean Water", 2001). Their slopes take the part of the
@@ -310,6 +400,7 @@ const groundHeader = (city) => /* glsl */ `
   vec3 waves(vec2 xz, float t, out float rough) {
     float U = max(palFetchWind(uWindSpeed), 0.5);
     float variance = 0.003 + 0.00512 * U;
+    xz += 42.0 * vec2(vnoise(xz / 61.0), vnoise(xz / 49.0 + 3.0));
     vec2 g = vec2(0.0);
     float resolved = 0.0;
     float px = length(fwidth(xz));
@@ -317,10 +408,10 @@ const groundHeader = (city) => /* glsl */ `
       float fi = float(i);
       float lambda = 64.0 * pow(0.62, fi);
       float k = 6.2831853 / lambda;
-      float ang = (hash21(vec2(fi, 3.0)) - 0.5) * 1.6;
+      float ang = (hash21(vec2(fi, 3.0)) - 0.5) * 1.3;
       vec2 dir = vec2(cos(ang) * uWind.x - sin(ang) * uWind.y, sin(ang) * uWind.x + cos(ang) * uWind.y);
       float w = sqrt(9.81 * k);
-      float slope = sqrt(variance * 0.35 / 6.0) * 1.414;
+      float slope = sqrt(variance * 0.10 / 6.0) * 1.414;
       // Fades out when the wave is under two pixels long.
       float keep = 1.0 - smoothstep(0.25, 0.5, px / lambda);
       float ph = k * dot(dir, xz) - w * t + hash21(vec2(fi, 9.0)) * 6.2831853;
@@ -329,7 +420,7 @@ const groundHeader = (city) => /* glsl */ `
     }
     // Cox-Munk's slope variance is the GGX alpha squared over two (alpha^2 = 2 sigma^2).
     float alpha = sqrt(2.0 * max(variance - resolved, 0.002));
-    rough = sqrt(alpha);
+    rough = sqrt(alpha) * mix(0.84, 0.53, uNight);
     return normalize(vec3(-g.x, 1.0, -g.y));
   }
 
@@ -385,7 +476,7 @@ const groundApply = (city) => /* glsl */ `
   vec2 plinthUv = (vModel.xz + uHalf) / (2.0 * uHalf);
   onTop = step(abs(vModel.x), uHalf.x) * step(abs(vModel.z), uHalf.y);
   vec2 cuv = ctxUv(vWorld.xz);
-  vec4 ctx = texture2D(uContext, cuv);
+  vec4 ctx = texture2D(uContext, cuv) * ctxWeight(cuv);
   groundMap = onTop > 0.5 ? texture2D(uGround, plinthUv).rg : vec2(0.6, ctx.r);
   vec2 cover = onTop > 0.5 ? texture2D(uCover, plinthUv).rg : vec2(ctx.b, 0.0);
   float water = groundMap.g;
@@ -411,7 +502,7 @@ const groundApply = (city) => /* glsl */ `
     // Tatarchuk, "Practical Parallax Occlusion Mapping", 2006). From 14 degrees up a ten-metre building
     // shows twice as much wall as roof, so the walls matter more than the roofs. Heights over RELIEF are
     // cut: the towers are boxes of their own.
-    // (Paris's and London's views are lower, 7.5 and 8.5 degrees, so their rays cross the slab at a longer
+    // (Paris and London are viewed from lower angles, so their rays cross the slab at a longer
     // slant: a lower slab (their fabric is four to six storeys) and more steps keep each step near a texel.)
     const float RELIEF = ${CITY_GLSL[city].relief[0]};
     vec3 V = normalize(vWorld - cameraPosition);
@@ -440,7 +531,7 @@ const groundApply = (city) => /* glsl */ `
       prevP = q;
     }
     vec2 huv = ctxUv(hit.xz);
-    vec4 hc = texture2D(uContext, huv);
+    vec4 hc = textureLod(uContext, huv, 0.0) * ctxWeight(huv);
     // A wall where the ray met a building's side (the height jumped under it), a roof where it came down
     // on top, the street or a park otherwise.
     float wall = step(0.5, hitH - prevH) * step(1.0, hitH);
@@ -482,6 +573,7 @@ const groundApply = (city) => /* glsl */ `
     ctxRoof = roofs + wall;
     ctxHitY = hit.y;
     ctxWall = wall;
+    ctxHit = hit.xz - uOrigin.xz;
     ctxAo = mix(1.0, 0.5, closeIn * (1.0 - roofs) * (1.0 - wall) * (1.0 - hc.r)) * mix(0.6, 1.0, smoothstep(0.0, 15.0, hit.y) * wall + (1.0 - wall));
     ctx = hc;
     water = hc.r * (1.0 - step(1.0, hitH));
@@ -496,7 +588,8 @@ const groundApply = (city) => /* glsl */ `
   // Water: the harbour's own dark, silty green-grey under the reflection.
   float waveRough;
   vec3 wvn = waves(vWorld.xz, uTime, waveRough);
-  vec3 waterC = WATER_BODY;
+  landC = mix(landC, vec3(0.62, 0.66, 0.71), 0.55 * uSnow);
+  vec3 waterC = WATER_BODY * mix(0.78, 1.12, vnoise(vWorld.xz / 170.0));
   diffuseColor.rgb = mix(landC, waterC, water);
   roughnessFactor = mix(landR, waveRough, water);
   metalnessFactor = 0.0;
@@ -504,23 +597,57 @@ const groundApply = (city) => /* glsl */ `
   // The surface normal: waves on the water, flat elsewhere.
   vec3 nW = normalize(mix(onTop > 0.5 ? vec3(0.0, 1.0, 0.0) : ctxNormal, wvn, water));
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+  // Shoreline lights are absent from the buildings-only reflection buffer.
+  // Follow the view direction to the opposite bank in the mapped water mask.
+  // Ripple slopes split long warm reflections into highlights, including on lite.
+  if (water > 0.1 && uNight > 0.004) {
+    vec2 forward = normalize(vWorld.xz - cameraPosition.xz);
+    vec2 right = vec2(-forward.y, forward.x);
+    float bank = 0.0;
+    float metres = 12.0;
+    for (int i = 0; i < 7; ++i) {
+      vec2 uv = ctxUv(vWorld.xz + forward * metres);
+      float shore = 1.0 - textureLod(uContext, uv, 1.0).r;
+      bank = max(bank, shore * ctxWeight(uv) * exp(-metres / 135.0));
+      metres *= 1.82;
+    }
+    float ripple = dot(wvn.xz, right);
+    float stripe = vnoise(vec2(dot(vWorld.xz - uOrigin.xz, right) / 10.0 + ripple * 14.0, dot(vWorld.xz, forward) / 96.0));
+    float sparkle = pow(stripe, 5.0) * (0.35 + 0.65 * grain);
+    vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
+    totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
+  }
   // After dark beyond the plinth: the street grid's lamps (as New York's, newYork.js) and lit windows on
   // the walls.
   if (onTop < 0.5 && uNight > 0.004) {
-    float near = textureLod(uContext, ctxUv(vWorld.xz), 2.0).g;
+    float near = textureLod(uContext, cuv, 2.0).g * ctxWeight(cuv);
     float streets = (1.0 - ctx.g) * (1.0 - ctx.b) * land * (1.0 - ctxRoof) * smoothstep(0.15, 0.6, near);
     vec3 lamp = palStreetLamp(vWorld.xz${city === 'new-york' ? '' : ' - uOrigin.xz'}) * 0.16;
     // Windows a third of each 3 m cell, lit at the hour's share (look.js), averaged below a pixel.
-    vec2 wq = vec2(dot(vWorld.xz, vec2(0.7071)) / 3.0, ctxHitY / 3.0);
+    vec2 wq = vec2(dot(ctxHit, vec2(0.7071)) / 3.0, ctxHitY / 3.0);
     vec2 fq = vec2(max(fwidth(wq.x), 1e-3), max(fwidth(wq.y), 1e-3));
     float on = step(hash21(floor(wq) + 7.0), uLit * 0.5);
     float pane = pulse(wq.x + 0.25, fq.x, 0.5) * pulse(wq.y - 0.3, fq.y, 0.6);
     vec3 win = mix(vec3(1.0, 0.62, 0.2), vec3(1.0, 0.85, 0.6), hash21(floor(wq) + 3.0)) * on * pane;
     win = mix(win, vec3(1.0, 0.7, 0.35) * uLit * 0.5 * 0.15, smoothstep(0.4, 1.0, max(fq.x, fq.y)));
-    totalEmissiveRadiance += uNight * uNightGain * CTX_NIGHT * (lamp * streets * uStreetGain + win * ctxWall * 0.9 * uWindowGain);
+    // Keep the medium-distance streets visible where the low view hides
+    // them behind the height field. Small broken lights rather than flat bands.
+    float blocks = smoothstep(0.03, 0.6, near) * land * (1.0 - ctx.b);
+    float point = pow(hash21(floor(ctxHit / 4.0)), 14.0);
+    float spill = blocks * (0.05 + 0.55 * point) * mix(1.0, 0.24, ctxRoof);
+    totalEmissiveRadiance += uNight * uNightGain * CTX_NIGHT *
+      (lamp * (0.44 * streets + spill) * uStreetGain + win * ctxWall * 1.25 * uWindowGain);
   }
   // After dark: the streets, the signs' light, the traffic and the memorial pools (newYork.js).
+  // Fade the high-resolution street pattern towards the sparser outer blocks.
+  // Match the two levels with a shared pool of ground light across the edge.
+  vec2 margin = uHalf - abs(vModel.xz);
+  float edge = min(margin.x, margin.y);
+  float blend = smoothstep(0.0, 175.0, abs(edge));
+  float road = (1.0 - water) * (1.0 - green) * (1.0 - ctxRoof);
+  totalEmissiveRadiance += uNight * (1.0 - blend) * road * palStreetLamp(vWorld.xz - uOrigin.xz) * (0.014 + 0.035 * grain);
   float onTopSave = onTop;
+  onTop *= mix(0.52, 1.0, blend);
   ${NIGHTS[city].ground.replace(/totalEmissiveRadiance \+=/g, 'totalEmissiveRadiance += uNightGain * uStreetGain *')}
   onTop = onTopSave;
 `
@@ -537,7 +664,13 @@ const GROUND_SSR = /* glsl */ `
     vec3 R = reflect(-Vv, H);
     if (dot(R, normal) <= 0.0) R = reflect(-Vv, normal);
     vec4 hit = ssr(Pv, R, hash21(gl_FragCoord.xy * 0.71 + uFrame * 3.1));
+    // Night highlights are narrow. Give the resolved waves a second, less
+    // scattered ray so the bright windows leave broken streaks along the shore.
     radiance = mix(radiance, hit.rgb, hit.a);
+    if (waterF > 0.5 && uNight > 0.01) {
+      vec4 nearMirror = ssr(Pv, reflect(-Vv, normal), xi.y);
+      radiance += nearMirror.rgb * nearMirror.a * uNight * 1.5;
+    }
   }
 `
 
@@ -570,6 +703,7 @@ export function realGroundMaterial(ground, cover, context, { id, halfLength, hal
         reflectedLight.directDiffuse *= sunVis;
         reflectedLight.directSpecular *= sunVis;
         reflectedLight.indirectDiffuse *= ctxAo;
+        reflectedLight.indirectSpecular *= mix(vec3(1.0), mix(vec3(0.6, 0.83, 0.98), vec3(1.0), uNight), waterF);
       }
     `,
     edit: (shader) => {
