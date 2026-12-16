@@ -615,6 +615,16 @@ const groundApply = (city) => /* glsl */ `
   // The surface normal: waves on the water, flat elsewhere.
   vec3 nW = normalize(mix(onTop > 0.5 ? vec3(0.0, 1.0, 0.0) : ctxNormal, wvn, water));
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+  ${city === 'london' ? `
+  if (uSsr < 0.5 && water > 0.1) {
+    vec3 ray = reflect(normalize(vWorld - cameraPosition), wvn);
+    vec3 ring = reflectedEye(vModel, ray);
+    totalEmissiveRadiance += water * uNight * ring * 0.46;
+    // Break up the reflection of a uniform sky in open stretches of water.
+    float riffle = clamp(0.88 + wvn.x * 4.5 + wvn.z * 3.2, 0.53, 1.5);
+    diffuseColor.rgb *= riffle;
+    roughnessFactor *= riffle;
+  }` : ''}
   // Shoreline lights are absent from the buildings-only reflection buffer.
   // Follow the view direction to the opposite bank in the mapped water mask.
   // Ripple slopes split long warm reflections into highlights, including on lite.

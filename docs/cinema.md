@@ -1,5 +1,7 @@
 # Aerial views, December 2026
 
+> See the [river study](river-views.md) for the current London and Paris views and measurements. This page records the earlier cameras and the New York baseline.
+
 The November build put a similar amount of detail into the foreground and the distance.
 In the original New York noon view the street grid dominated, the glass barely reflected
 its neighbours and the waterfront looked cut out. In London the river was hard to follow in

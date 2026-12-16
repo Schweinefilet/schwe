@@ -1,8 +1,8 @@
 // Coordinates match cities.js. Frame the photographs separately from the three studio slabs.
-// Manhattan looks up the island, London follows the bend in the Thames, Paris faces the tower
-// from across the river. Portrait London stays on the same bank as landscape so a tablet never
+// Manhattan looks up the island, London follows the bend in the Thames, Paris looks northeast
+// with the Seine on the left. Portrait London stays on the same bank as landscape so a tablet never
 // interpolates through a side-on view between two opposite bearings.
-export const nearPlane = id => id === 'new-york' ? 2000 : 35
+export const nearPlane = (id) => (id === 'new-york' ? 2000 : 35)
 
 export const FRAMES = {
   'new-york': {

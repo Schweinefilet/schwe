@@ -197,7 +197,29 @@ export const LONDON_FACADE = /* glsl */ `
 
 // The ground's palette (materials.js reads these): paving, parks, the Thames, the surroundings' walls and
 // roofs, the surroundings' night.
+// Use the same nightly palette for the truss and the low-cost river reflection.
+export const EYE_LIGHT = /* glsl */ `
+  vec3 rimLight() {
+    float k = mod(uDay, 7.0);
+    return k < 1.0 ? vec3(0.29,0.52,1.73) : k < 2.0 ? vec3(1.14,0.21,1.58)
+         : k < 3.0 ? vec3(0.86,0.93,1.05) : k < 4.0 ? vec3(1.66,0.75,0.17) : vec3(1.95,0.034,0.076);
+  }
+`
+
 export const LONDON_GROUND = /* glsl */ `
+  ${EYE_LIGHT}
+
+  // Intersect the reflected ray with the wheel plane. The annular light
+  // survives on phones without copying the full scene into a second buffer.
+  vec3 reflectedEye(vec3 p, vec3 ray) {
+    vec3 hub = vec3(-1294.0,72.0,515.0) - p;
+    vec3 normal = vec3(0.992,0.0,0.127);
+    float t = dot(hub,normal) / max(0.01,dot(ray,normal));
+    if (t < 0.0 || t > 530.0) return vec3(0.0);
+    float d = abs(length(t * ray - hub) - 60.0);
+    return rimLight() * (1.0-smoothstep(0.9,4.2,d));
+  }
+
   // Asphalt to the paler York stone and concrete slabs of squares and pavements; London's lawns stay green
   // through November, its plane trees brown and half bare.
   vec3 palPaving(float open, float grain) {
@@ -218,7 +240,7 @@ export const LONDON_GROUND = /* glsl */ `
     return k < 0.45 ? vec3(0.29, 0.24, 0.165) : k < 0.58 ? vec3(0.29, 0.11, 0.07) : k < 0.76 ? vec3(0.6, 0.58, 0.53) : k < 0.94 ? vec3(0.33, 0.32, 0.3) : vec3(0.6, 0.58, 0.52);
   }
   // The Thames: brown-grey, opaque with silt, lighter than the other cities' water.
-  const vec3 WATER_BODY = vec3(0.093, 0.076, 0.049);
+  const vec3 WATER_BODY = vec3(0.125, 0.085, 0.047);
   // A tidal river 250 m wide: wider than the Seine, its chop kept up by the tide and the boats.
   float palFetchWind(float U) { return min(U, 7.0); }
   vec3 palStreetLamp(vec2 xz) { return ldStreet(xz); }
