@@ -50,7 +50,16 @@ export const LONDON_FACADE = /* glsl */ `
     if (lm == 1 || lm == 2) {
       // Westminster: honey limestone, cast-iron roofs, the Elizabeth Tower's spire gilded.
       if (roof) return mixMat(Mat(IRON_ROOF, 0.5, 0.3, 0.0), Mat(GILT, 0.3, 1.0, 0.0), lm == 1 && p.y > 80.0 ? 0.35 : 0.0);
-      return Mat(ANSTON * mix(0.9, 1.08, vnoise(vec2(u, p.y) / 9.0)), 0.8, 0.0, 0.8);
+      float bays = pulse(u / 4.3, fu / 4.3, 0.6);
+      float lights = pulse(p.y / 6.2, fy / 6.2, 0.75);
+      vec3 stone = ANSTON * mix(0.83, 1.04, vnoise(vec2(u, p.y) / 9.0)) * (1.0 - 0.67 * lights * bays);
+      if (lm == 1) {
+        vec2 side = normalize(vec2(-n.z, n.x) + vec2(1e-6));
+        float dial = length(vec2(dot(p.xz - vec2(-1633.4, 807.0), side), p.y - 54.5));
+        stone = mix(vec3(0.09, 0.065, 0.03), stone, smoothstep(3.9, 4.55, dial));
+        stone = mix(vec3(0.83, 0.8, 0.69), stone, smoothstep(2.9, 3.5, dial));
+      }
+      return Mat(stone, 0.8, 0.0, 0.8);
     }
     if (lm == 4) {
       // St Paul's: Portland stone, its dome and the roofs lead.
@@ -119,7 +128,7 @@ export const LONDON_FACADE = /* glsl */ `
       wall = r2 < 0.65 ? CONCRETE : r2 < 0.9 ? STOCK_CLEAN : RED_BRICK;
       porous = r2 < 0.65 ? 0.5 : 0.85;
     } else {
-      float west = smoothstep(-1200.0, -2200.0, p.x);
+      float west = 1.0 - smoothstep(-2200.0, -1200.0, p.x);
       float stucco = mix(0.12, 0.4, west);
       wall = r2 < stucco ? STUCCO : r2 < stucco + 0.62 * (1.0 - stucco) ? STOCK : r2 < 0.88 ? STOCK_CLEAN : RED_BRICK;
       porous = r2 < stucco ? 0.4 : 0.9;
@@ -196,3 +205,10 @@ export const LONDON_SELECT = /* glsl */ `
   if (vLandmark == 12) fm = Mat(vec3(0.72, 0.73, 0.74), 0.4, 0.0, 0.0);
   else if (vBake.z < 0.25) fm = Mat(vec3(0.3, 0.31, 0.32), 0.6, 0.0, 0.3);
   else fm = londonFacade(pc, nWorld, vBake.y, vTop, step(0.5, vKind.x), vLandmark);`
+
+// Let the same windows interrupt the floodlight as the daylight. Keep the four
+// illuminated clock faces and roof spires independent of the stone wash.
+export const LONDON_GLOW = /* glsl */ `
+  if (vLandmark == 2 || (vLandmark == 1 && pc.y < 49.0)) {
+    totalEmissiveRadiance *= clamp(fm.albedo.r * 2.1, 0.12, 1.0);
+  }`

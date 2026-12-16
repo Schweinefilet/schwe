@@ -1,5 +1,7 @@
 # Reference photographs for the photoreal London
 
+> This study records the November views. See the [December review](../cinema.md) for the revised camera settings, comparisons and hardware measurements.
+
 Twelve real photographs of London, looked at next to the screenshots in docs/london/shots/ and never
 shipped: the files live in docs/london/reference/, which is gitignored. Run the download again from the
 source pages below (1920 px wide copies through Special:FilePath; 05 at 960 px, the size Commons would

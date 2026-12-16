@@ -100,11 +100,13 @@ export const KIT_FRAG = /* glsl */ `
   // A wall's windows. share: the share of them lit.
   vec3 kitWindows(vec3 nWorld, float seed, float share) {
     vec2 along = normalize(vec2(-nWorld.z, nWorld.x));
-    vec2 q = vec2(dot(vModel.xz, along) / WIN_W, vModel.y / WIN_H);
+    // Use a local origin so a small change in the normal does not shift
+    // a window by the city's entire offset on the studio floor.
+    vec2 q = vec2(dot(vModel.xz - uOrigin.xz, along) / WIN_W, vModel.y / WIN_H);
     float office = step(0.5, vKind.x);
     vec3 offLamp = officeLamp(vKind.y);
     float cool = step(0.5, vKind.y) * (1.0 - office);
-    float px = max(fwidth(q.x), fwidth(q.y));
+    float px = max(dot(fwidth(vModel.xz), abs(along)) / WIN_W, fwidth(q.y));
     float lod = max(0.0, log2(px * 3.2));
     float l0 = floor(lod);
     float f = fract(lod);

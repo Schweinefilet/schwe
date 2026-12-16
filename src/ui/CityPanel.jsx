@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CITIES } from '../city/cities.js'
 import { describeWeather } from '../content/cityWeather.js'
 import { localTimeString } from '../core/clock.js'
@@ -6,15 +6,18 @@ import WeatherPanel from './WeatherPanel.jsx'
 import { round } from './weatherCharts.jsx'
 
 // The whole interface, laid over the studio: the selected city's name, its local time and its weather in
-// the corner; the three cities to choose from; "more weather", which opens every reading on frosted glass
+// the corner; the three cities to choose from; "Forecast", which opens every reading on frosted glass
 // (WeatherPanel.jsx). The weather shown is the reading that lights the model (content/cityWeather.js).
 // `status` is 'reading' until the first answer, then 'read' or 'failed': when a city's weather could not
 // be read the model shows clear skies, and the corner says so.
-export default function CityPanel({ cityId, onSelect, weather, status }) {
+export default function CityPanel({ cityId, selected, onSelect, weather, status }) {
   const city = CITIES.find((c) => c.id === cityId)
   const detail = weather?.[cityId] ?? null
   const [time, setTime] = useState(() => localTimeString(city))
-  const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(null)
+  const open = Boolean(detail && expanded === cityId && cityId === selected)
+  const more = useRef(null)
+  const wasOpen = useRef(false)
 
   useEffect(() => {
     const tick = () => setTime(localTimeString(city))
@@ -23,15 +26,17 @@ export default function CityPanel({ cityId, onSelect, weather, status }) {
     return () => clearInterval(timer)
   }, [city])
 
-  // Another city, or its weather gone: the expanded view closes.
   useEffect(() => {
-    if (!detail) setOpen(false)
-  }, [detail])
-  const close = useCallback(() => setOpen(false), [])
+    if (wasOpen.current && !open) {
+      setExpanded(null)
+      more.current?.focus({ preventScroll: true })
+    }
+    wasOpen.current = open
+  }, [open])
+  const close = useCallback(() => setExpanded(null), [])
 
   const cur = detail?.current
   const label = describeWeather(cur?.code)
-  const today = detail?.daily
 
   return (
     <div className={`city-type${open ? ' is-open' : ''}`}>
@@ -41,51 +46,40 @@ export default function CityPanel({ cityId, onSelect, weather, status }) {
         <WeatherPanel city={city} time={time} label={label} tempC={cur?.tempC} detail={detail} onClose={close} />
       ) : (
         <>
-          <div className="wx-corner" aria-live="polite">
-            <div className="city-type__name">{city.name}</div>
-            <div className="city-type__meta meta">
-              {time}
-              {label ? ` · ${label}` : ''}
-            </div>
-            {!detail && <div className="wx-note meta">{status === 'reading' ? 'reading the weather…' : 'weather unavailable · showing clear skies'}</div>}
+          <div className="wx-corner" aria-live="polite" aria-atomic="true">
             {cur?.tempC != null && (
-              <div className="wx-corner__temp">
-                <span className="wx-corner__deg">{round(cur.tempC)}°</span>
-                <span className="meta">
-                  {cur.feelsC != null && <>feels {round(cur.feelsC)}°</>}
-                  {today && (
-                    <>
-                      <br />
-                      {round(today.maxC[0])}° / {round(today.minC[0])}°
-                    </>
-                  )}
-                </span>
-              </div>
+              <span className="wx-corner__deg" aria-label={`${round(cur.tempC)} degrees Celsius`}>
+                {round(cur.tempC)}°<small>C</small>
+              </span>
             )}
+            <div>
+              <h1 className="city-type__name">{city.name}</h1>
+              <div className="city-type__meta meta">{time}{label && ` · ${label}`}</div>
+              {!detail && <div className="wx-note meta">{status === 'reading' ? 'Reading the weather…' : 'Weather unavailable · showing clear skies'}</div>}
+            </div>
           </div>
-
           {detail && (
-            <button type="button" className="wx-more" onClick={() => setOpen(true)}>
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true">
-                <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+            <button ref={more} type="button" className="wx-more" aria-haspopup="dialog" onClick={() => setExpanded(cityId)}>
+              Forecast
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m4 13 6-6 6 6" />
               </svg>
-              more weather
             </button>
           )}
         </>
       )}
 
-      <nav className="cities" aria-label="Cities">
+      <nav className="cities" aria-label="Cities" inert={open}>
         {CITIES.map((c) => (
-          <button key={c.id} type="button" className="cities__item" aria-current={c.id === cityId} onClick={() => onSelect(c.id)}>
+          <button key={c.id} type="button" className="cities__item" aria-current={c.id === selected} onClick={() => onSelect(c.id)}>
             {c.name}
           </button>
         ))}
       </nav>
 
       {/* On a phone the names alone: the line has to clear the cities under it. */}
-      <p className="credit">
-        <span className="credit__more">buildings </span>©{' '}
+      <p className="credit" inert={open}>
+        ©{' '}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           OpenStreetMap
         </a>
@@ -93,7 +87,7 @@ export default function CityPanel({ cityId, onSelect, weather, status }) {
         <a href="https://overturemaps.org" target="_blank" rel="noreferrer">
           Overture Maps
         </a>{' '}
-        · <span className="credit__more">weather by </span>
+        ·{' '}
         <a href="https://open-meteo.com" target="_blank" rel="noreferrer">
           Open-Meteo
         </a>

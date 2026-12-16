@@ -39,7 +39,7 @@ export const PARIS_FACADE = /* glsl */ `
   // its lattice panels, about 8 m low down and finer toward the top, as the studio's night draws them
   // (src/city/paris.js), with the gaps between its legs open below the first platform.
   float paEiffelCover(vec3 p, vec3 nWorld) {
-    vec2 along = normalize(vec2(-nWorld.z, nWorld.x));
+    vec2 along = normalize(vec2(-nWorld.z, nWorld.x) + vec2(1e-5));
     float a = dot(p.xz - vec2(${EIFFEL_AT.map(f2).join(', ')}), along);
     float s = mix(8.0, 3.0, smoothstep(0.0, 280.0, p.y));
     vec2 g = vec2(a + p.y, a - p.y) / s;
@@ -51,7 +51,17 @@ export const PARIS_FACADE = /* glsl */ `
     // The solid parts: the platforms' edges and the legs' corner girders, and the top's dense frame.
     float base = mix(0.55, 1.0, smoothstep(180.0, 260.0, p.y));
     float platform = max(1.0 - smoothstep(1.0, 3.5, abs(p.y - 57.6)), 1.0 - smoothstep(1.0, 3.0, abs(p.y - 115.7)));
-    return clamp(max(iron * base + 0.12, platform), 0.0, 1.0);
+    // The outer chords follow the mapped cross sections at 0, 58, 116 and
+    // 276 metres. The four feet point approximately along the cardinal axes.
+    vec2 delta = abs(p.xz - vec2(${EIFFEL_AT.map(f2).join(', ')}));
+    float edge = max(delta.x, delta.y);
+    float radius = p.y < 58.0 ? mix(86.0, 47.0, p.y / 58.0)
+      : p.y < 116.0 ? mix(47.0, 25.0, (p.y - 58.0) / 58.0)
+      : mix(25.0, 10.0, pow(clamp((p.y - 116.0) / 160.0, 0.0, 1.0), 0.63));
+    float chord = smoothstep(radius * 0.73, radius * 0.92, edge);
+    float girder = max(chord, platform);
+    float frame = iron * base + mix(0.08, 0.22, smoothstep(25.0, 200.0, p.y));
+    return clamp(max(frame + 0.42 * girder, platform), 0.08, 1.0);
   }
 
   Mat paMonument(int lm, vec3 p, vec3 n, float seed) {
@@ -156,8 +166,8 @@ export const PARIS_FACADE = /* glsl */ `
     float balcony = (st == 1.0 || (st == 4.0 && cornice - p.y > 2.0)) ? 1.0 : 0.0;
     float rail = pulse(sy, fsy, 0.33) * balcony;
     float slab = (1.0 - pulse(sy + 0.1, fsy, 0.9)) * ((st == 1.0 || st == 2.0 || st == 4.0 || st == 5.0) ? 1.0 : 0.0);
-    m = mixMat(m, Mat(IRON, 0.5, 0.0, 0.0), rail * 0.38 * upper);
-    m.albedo *= 1.0 - 0.35 * slab * upper;
+    m = mixMat(m, Mat(IRON, 0.5, 0.0, 0.0), rail * 0.64 * upper);
+    m.albedo *= 1.0 - 0.51 * slab * upper;
     // Shop fronts at street level: dark glass between stone piers.
     float shop = (1.0 - smoothstep(GF - 0.9, GF - 0.6, p.y)) * step(0.3, p.y);
     m = mixMat(m, Mat(WINDOW * 1.3, 0.1, 0.0, 0.0), shop * pulse(u / 6.0, fu / 6.0, 0.72));
@@ -166,7 +176,7 @@ export const PARIS_FACADE = /* glsl */ `
       float inM = smoothstep(cornice - 0.15, cornice + 0.15, p.y);
       float dormer = pulse(u / 3.0 + 0.36, fu / 3.0, 0.3) * pulse((p.y - cornice - 0.9) / 1.5, fy / 1.5, 1.0) * step(p.y, cornice + 2.4);
       Mat roofM = mixMat(Mat(r3 < 0.74 ? ZINC * mix(0.9, 1.1, r4) : SLATE, 0.5, 0.0, 0.0), Mat(WINDOW, 0.1, 0.0, 0.0), dormer * 0.8);
-      float corn = pulse((p.y - cornice + 0.6) / 0.6, fy / 0.6, 1.0);
+      float corn = 1.0 - smoothstep(0.18, 0.55 + fy * 0.45, abs(p.y - cornice + 0.28));
       m.albedo = mix(m.albedo, stone * 1.12, corn * 0.7);
       m = mixMat(m, roofM, inM);
     }

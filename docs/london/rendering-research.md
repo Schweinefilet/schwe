@@ -1,5 +1,7 @@
 # Rendering London photoreal in the browser: what the game engines do, and what this scene adds
 
+> This study records the November views. See the [December review](../cinema.md) for the revised camera settings, comparisons and hardware measurements.
+
 Written 2026-11-22 for the photoreal London (src/city/real/), after New York and Paris. New York's
 research (docs/rendering-research.md) covers the engines (Unreal 5, Frostbite, Decima, RDR2, GTA V,
 Cyberpunk 2077, Spider-Man, Microsoft Flight Simulator) and every technique the brief names; Paris's

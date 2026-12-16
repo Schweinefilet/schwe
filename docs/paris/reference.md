@@ -1,5 +1,7 @@
 # Reference photographs for the photoreal Paris
 
+> This study records the November views. See the [December review](../cinema.md) for the revised camera settings, comparisons and hardware measurements.
+
 Twelve real photographs of Paris, looked at next to the screenshots in docs/paris/shots/ and never
 shipped: the files live in docs/paris/reference/, which is gitignored. Run the download again from the
 source pages below (1920 px wide copies, through Special:FilePath).

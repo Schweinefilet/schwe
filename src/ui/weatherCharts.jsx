@@ -43,7 +43,7 @@ export function HoursChart({ hourly }) {
   const n = hourly.time.length
   const temps = hourly.tempC
   const [lo, hi] = extent(temps, 0.18)
-  const x = (i) => (i / (n - 1)) * 100
+  const x = (i) => (i / Math.max(1, n - 1)) * 100
   const y = (v) => 100 - ((v - lo) / (hi - lo)) * 100
   const pts = temps.map((v, i) => (v == null ? null : [x(i), y(v)])).filter(Boolean)
   const line = smoothPath(pts)
@@ -60,7 +60,28 @@ export function HoursChart({ hourly }) {
   }
   const h = hover
   return (
-    <div className="wx-hours" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+    <div
+      className="wx-hours"
+      tabIndex={0}
+      role="slider"
+      aria-label="Hourly forecast"
+      aria-valuemin={0}
+      aria-valuemax={n - 1}
+      aria-valuenow={h ?? 0}
+      aria-valuetext={`${hourOf(hourly.time[h ?? 0])}:00, ${round(temps[h ?? 0])} degrees Celsius, ${round(hourly.precipProb[h ?? 0])}% chance of rain`}
+      onPointerMove={onMove}
+      onPointerDown={onMove}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(null) }}
+      onFocus={() => setHover((v) => v ?? 0)}
+      onBlur={() => setHover(null)}
+      onKeyDown={(e) => {
+        const next = { Home: 0, End: n - 1, ArrowRight: (h ?? 0) + 1, ArrowUp: (h ?? 0) + 1, ArrowLeft: (h ?? 0) - 1, ArrowDown: (h ?? 0) - 1 }[e.key]
+        if (next != null) {
+          e.preventDefault()
+          setHover(clamp(next, 0, n - 1))
+        }
+      }}
+    >
       <div className="wx-plot wx-plot--temp">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <defs>

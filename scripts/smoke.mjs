@@ -1,0 +1,144 @@
+// Browser integration tests. Use the development server for Three's GPU resource counters.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { fixClock, fixtureRoutes } from './shots.mjs'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const url = process.argv[2] || 'http://localhost:5173/'
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, args: ['--ignore-gpu-blocklist'] })
+const errors = []
+const at = '2026-11-22T17:00:00Z'
+async function open(query, { motion = 'reduce', failure = false, touch = false } = {}) {
+  const page = await browser.newPage({
+    reducedMotion: motion,
+    viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    hasTouch: touch,
+    isMobile: touch,
+    deviceScaleFactor: touch ? 3 : 1,
+  })
+  page.on('pageerror', (e) => {
+    if (failure && e.message.includes('Could not load /models/new-york.glb')) return
+    errors.push(e.message)
+  })
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !failure) errors.push(m.text())
+  })
+  await fixClock(page, at)
+  await fixtureRoutes(page, at, 'rain')
+  if (failure) await page.route('**/models/*.glb', (route) => route.abort())
+  await page.goto(url + '?' + query + '#new-york')
+  await page.waitForSelector('.loader.is-done', { state: 'attached' })
+  if (!failure) await page.waitForSelector('canvas')
+  return page
+}
+async function select(page, name) {
+  await page.getByRole('button', { name, exact: true }).click()
+  await page.waitForFunction((name) => document.querySelector('h1')?.textContent === name && !document.querySelector('.is-veiled'), name)
+}
+async function swipe(page, x, y, dx, dy) {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    for (let i = 0; i <= 10; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: i ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: x + dx * i / 10, y: y + dy * i / 10 }],
+      })
+      await page.waitForTimeout(22)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await cdp.detach()
+  }
+}
+
+async function layout(page, width, height) {
+  await page.setViewportSize({ width, height })
+  await page.waitForTimeout(350)
+  const faults = await page.evaluate(() => {
+    const selectors = ['.wordmark', '.cities', '.wx-corner', '.wx-more', '.credit']
+    const rects = selectors.map((s) => document.querySelector(s).getBoundingClientRect())
+    const errors = []
+    rects.forEach((r, i) => {
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) errors.push(selectors[i])
+      for (let j = 0; j < i; j++) {
+        const a = rects[j]
+        if (a.right > r.left && a.left < r.right && a.bottom > r.top && a.top < r.bottom) errors.push([selectors[j], selectors[i]])
+      }
+    })
+    return errors
+  })
+  assert.deepEqual(faults, [], 'overlap or overflow at ' + width + ' ' + JSON.stringify(faults))
+  await page.locator('.wx-more').click()
+  await page.waitForSelector('.wx-close:focus')
+  assert.ok(await page.locator('.wx-panel').evaluate((p) => p.scrollTop === 0 && p.scrollWidth <= p.clientWidth + 1), 'panel at ' + width)
+  const overlap = await page.locator('.wx-panel').evaluate((panel) => {
+    const cards = Array.from(panel.children).filter((c) => c.tagName !== 'BUTTON')
+    const rects = cards.map((c) => c.getBoundingClientRect())
+    return rects.some((r, i) => rects.slice(i + 1).some((a) =>
+      a.right > r.left && a.left < r.right && a.bottom > r.top && a.top < r.bottom))
+  })
+  assert.ok(!overlap, 'forecast cards overlap at ' + width)
+  await page.keyboard.press('Shift+Tab')
+  await page.waitForSelector('.wx-hours:focus')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.locator('.wx-hours').getAttribute('aria-valuenow'), '1')
+  if (width < 860) {
+    await page.locator('.wx-panel').evaluate((p) => { p.scrollTop = p.scrollHeight })
+    assert.ok(await page.locator('.wx-panel').evaluate((p) =>
+      p.querySelector('.wx-stats').getBoundingClientRect().bottom <= p.getBoundingClientRect().bottom + 1))
+  }
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.wx-more:focus')
+  assert.equal(await page.locator('h1').textContent(), 'New York')
+}
+try {
+  const page = await open('lite=0')
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => r.name.includes('/models/')).length), 6)
+  for (const size of [[1280, 800], [1024, 680], [768, 1024], [390, 844], [320, 568], [844, 390]]) await layout(page, ...size)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const memory = []
+  for (let i = 0; i < 3; i++) {
+    for (const name of ['London', 'Paris', 'New York']) await select(page, name)
+    await page.waitForTimeout(550)
+    memory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory, heapBytes: performance.memory?.usedJSHeapSize })))
+  }
+  console.log('After 3, 6 and 9 switches', memory)
+  for (const key of ['textures', 'geometries']) if (memory[0][key]) assert.ok(memory[2][key] <= memory[0][key] + 1, key)
+  await page.close()
+  const mobile = await open('lite=1', { motion: 'no-preference', touch: true })
+  await mobile.keyboard.press('ArrowRight')
+  await mobile.keyboard.press('ArrowRight')
+  await mobile.waitForFunction(() => location.hash === '#paris' && document.querySelector('h1')?.textContent === 'Paris' && !document.querySelector('.is-veiled'))
+  await swipe(mobile, 90, 380, 160, -10)
+  await mobile.waitForFunction(() => location.hash === '#london' && document.querySelector('h1')?.textContent === 'London' && !document.querySelector('.is-veiled'))
+  await mobile.locator('.wx-more').tap()
+  await mobile.waitForSelector('.wx-close:focus')
+  await swipe(mobile, 170, 650, 0, -375)
+  await mobile.waitForFunction(() => document.querySelector('.wx-panel')?.scrollTop > 100)
+  await mobile.locator('.wx-close').tap()
+  await mobile.evaluate(() => { location.hash = '#new-york' })
+  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'New York' && !document.querySelector('.is-veiled'))
+  // An unread forecast must be disclosed even when the sky can still render.
+  await mobile.route('https://api.open-meteo.com/**', (r) => r.fulfill({
+    json: [], headers: { 'access-control-allow-origin': '*' },
+  }))
+  await mobile.reload()
+  await mobile.waitForSelector('.wx-note')
+  await mobile.getByText(/Weather unavailable/).waitFor()
+  assert.equal(await mobile.locator('.wx-more').count(), 0)
+  await mobile.close()
+  const studio = await open('real=0')
+  await select(studio, 'London')
+  await studio.waitForTimeout(850)
+  await studio.close()
+  const fallback = await open('lite=1', { failure: true })
+  await fallback.waitForSelector('.no-model')
+  await select(fallback, 'Paris')
+  await fallback.locator('.wx-more').click()
+  await fallback.waitForSelector('.wx-panel')
+  await fallback.close()
+  assert.deepEqual(errors, [])
+  console.log('Frame, layout, forecast, switching, plaster and model failure checks passed')
+} finally {
+  await browser.close()
+}

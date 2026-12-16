@@ -19,7 +19,7 @@ photoreal cities render through their own passes (src/city/real/pipeline.js), no
 
     npm run dev        the site at localhost:5173
     npm run build      production build into dist/
-    npm test           node --test (look, weather parsing, GPU tiering)
+    npm test           node --test (light, weather parsing, camera framing, roof detail and GPU tiering)
     npm run models:fetch -- --city new-york   Overture Maps extract into data/models/ (needs python3 + duckdb)
     npm run models -- --city new-york         data/models/ -> public/models/new-york.glb and -ground.png
     python3 scripts/models/cover.py --city new-york && node scripts/models/cover.mjs --city new-york
@@ -30,6 +30,8 @@ photoreal cities render through their own passes (src/city/real/pipeline.js), no
                                               Paris and London, overcast) screenshots -> docs/shots/,
                                               docs/paris/shots/, docs/london/shots/
     xvfb-run -a node scripts/bench.mjs [--city paris|london]   frame time at 1920 x 1080 in a headed Chrome
+    node scripts/smoke.mjs http://localhost:5173/    browser checks, including GPU resource counts in dev
+    sh scripts/review.sh http://localhost:4173/ review/cinema/after    comparison captures (docs/cinema.md)
     node scripts/stages.mjs [--city paris|london] --url ...    the photoreal stack one technique at a time
 
 Never push or deploy without being asked.
@@ -59,7 +61,7 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/paris.js        Paris's night: lamps, the Eiffel Tower's schedule, monuments, the Champs-Élysées
     src/city/nightKit.js     what London's and Paris's nights share: windows, floodlights, street lamps, traffic
     src/city/solids.js       per-building facts worked out at load, the draw split, red obstruction lights
-    src/city/Precip.jsx      rain and snow over a plinth
+    src/city/Precip.jsx      rain and snow over a plinth or near the photographic lens
     src/content/cityWeather.js   one Open-Meteo request for all cities; parsing
     src/content/models.json  each model's centre, plinth and night flags (shared with the build scripts)
     src/ui/                  CityPanel (corner readout, cities, credit), WeatherPanel and its charts
@@ -68,7 +70,7 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
                              STYLES), look.js (sun, haze, clouds, exposure from the reading), atmosphere.js
                              (Hillaire's sky and air), clouds.js, materials.js (facades, ground, water,
                              context; CITY_GLSL), paris.js and london.js (each city's facades, roofs, water),
-                             pipeline.js
+                             camera.js (framing), detail.js (height texture, roofs and trees), pipeline.js
     scripts/models/          fetch.py (Overture -> JSON), build.mjs (JSON -> GLB + ground map), cover.*,
                              context.* (parks; the surroundings)
     docs/                    rendering-research.md (techniques, sources, results), reference.md (the
@@ -83,12 +85,12 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
   A building with no mapped height gets the city's median, and the build prints how many did.
 - The scene and the interface read the same weather object. Do not add a second request for either.
 - 60 fps on a mid-range laptop in the studio; the photoreal cities' target is 30 fps at 1080p (not yet
-  measured on real hardware: docs/rendering-research.md). The scene is static: the shadow map is redrawn
+  verified on a mid-range device, see docs/cinema.md for Apple M5 measurements). The scene is static: the shadow map is redrawn
   only when the sun moves or the city changes; the sky's tables and environment only when the sun or the
   weather moves. Keep it that way. Phones get the lite version (smaller shadow map, lower pixel
   ratio, fewer particles), never a broken one.
-- No hard cuts. A change of city is a camera move with the light blending; changes in light or weather
-  ease in.
+- No hard cuts. The plaster camera travels between models. The photographic view fades out and
+  returns after the new city's first frame. Changes in light or weather ease in.
 - When in doubt, remove an effect.
 - Frame-rate numbers from headless Chrome mean nothing (software rendering). Measure on real hardware.
 - Per-frame values live in plain objects mutated in useFrame (the look, the rig), never React state.

@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
 import * as THREE from 'three'
+import { renderRatio } from '../core/gpuScore.js'
 import { now } from '../core/clock.js'
 import { CITIES, cityById } from './cities.js'
 import { EXPOSURE, blendLook, copyLook, localHour, lookFor } from './look.js'
@@ -10,7 +11,7 @@ import { CAM, DRIFT, LOOK, MOVE_S, RAD, STILL, blendView, ease, fitShadow, night
 import { cityClock, plasterUniforms } from './plaster.js'
 import { signSpill } from './newYork.js'
 import Precip from './Precip.jsx'
-import RealCity from './real/RealCity.jsx'
+import RealCity, { preloadCity } from './real/RealCity.jsx'
 
 // The studio: three plaster cities on a floor, one sun, one long lens. The lens rests on the selected
 // city, drifting a few degrees either way; choosing another swings it there across bare floor while the
@@ -137,29 +138,43 @@ function Rig({ cityId, weather, shadowSize, still, onTone }) {
 }
 
 export default function Stage({ cityId, real = false, weather, lite = false, still = false, className = 'stage', onReady, onTone }) {
-  // Pixels per pixel: the device's, capped; halved toward 1 if the frame rate will not hold.
-  const [dpr, setDpr] = useState(() => Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2))
+  useEffect(() => {
+    if (real) preloadCity(cityById(cityId))
+  }, [real, cityId])
+  const preferred = useCallback(() => {
+    const ratio = window.devicePixelRatio || 1
+    return real ? renderRatio(window.innerWidth, window.innerHeight, ratio, lite) : Math.min(ratio, lite ? 1.5 : 2)
+  }, [real, lite])
+  const [dpr, setDpr] = useState(preferred)
+  useEffect(() => {
+    const resize = () => setDpr(preferred())
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [preferred])
   // The selected city first; the other two once it is up, so the first picture is not kept waiting.
   const [mounted, setMounted] = useState([cityId])
   const ready = useCallback(
     (id) => {
       onReady?.(id)
+      if (real) return
       redraw.frames = 3
       setMounted((m) => (m.length === CITIES.length ? m : [...new Set([...m, id, ...CITIES.map((c) => c.id)])]))
     },
-    [onReady]
+    [onReady, real]
   )
-  useEffect(() => setMounted((m) => (m.includes(cityId) ? m : [...m, cityId])), [cityId])
+  useEffect(() => {
+    if (!real) setMounted((m) => (m.includes(cityId) ? m : [...m, cityId]))
+  }, [cityId, real])
 
   return (
     <Canvas
       className={className}
       shadows={{ type: THREE.PCFShadowMap }}
       dpr={dpr}
-      gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: EXPOSURE, powerPreference: 'high-performance' }}
+      gl={{ antialias: !real, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: EXPOSURE, powerPreference: 'high-performance' }}
       camera={{ fov: 13, near: 400, far: 160000 }}
     >
-      <PerformanceMonitor onDecline={() => setDpr((d) => Math.max(1, d * 0.75))} />
+      <PerformanceMonitor onDecline={() => setDpr((d) => Math.min(d, Math.max(real ? 0.75 : 1, d * 0.75)))} />
       {real ? (
         <Suspense fallback={null}>
           <RealCity key={cityId} city={cityById(cityId)} weather={weather} lite={lite} still={still} onReady={ready} onTone={onTone} />

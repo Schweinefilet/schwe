@@ -9,7 +9,9 @@ import { buildingMaterial, cityClock, plasterUniforms } from '../plaster.js'
 import { signSpill } from '../newYork.js'
 import { obstructionLights } from '../solids.js'
 import Precip from '../Precip.jsx'
-import { DRIFT, LOOK, RAD, STILL, fitShadow, nightMonth, nightNumber, viewOf } from '../rig.js'
+import { detailLayer } from './detail.js'
+import { framing } from './camera.js'
+import { CAM, LOOK, RAD, STILL, fitShadow, nightMonth, nightNumber } from '../rig.js'
 import { Atmosphere } from './atmosphere.js'
 import { CLOUDS_GLSL } from './clouds.js'
 import { NIGHT_EXPOSURE, exposureFor, realLookFor } from './look.js'
@@ -20,7 +22,7 @@ import { Pipeline } from './pipeline.js'
 // rendered the way current game engines render cities (docs/rendering-research.md, docs/paris/
 // rendering-research.md, docs/london/rendering-research.md): a physically based sky and atmosphere with aerial perspective, image-based light
 // from that sky, procedural PBR facades, water with reflections, temporal antialiasing, bloom and a filmic
-// tone curve. Its own render loop (pipeline.js). What differs between the two cities is in STYLES.
+// tone curve. Its own render loop (pipeline.js). STYLES holds the photographic settings for each city.
 //
 // ?fx=-taa,-ssr (or any of the names in FX) turns techniques off, to compare.
 
@@ -37,55 +39,55 @@ FX.gtao = fxList.some((f) => f.replace(/^\+/, '') === 'gtao')
 // (docs/rendering-research.md, docs/shots/*-agx.jpg).
 const TONE = { agx: THREE.AgXToneMapping, aces: THREE.ACESFilmicToneMapping }[params.get('tm')] ?? null
 
-// Each city's choices, set against its reference photographs (docs/reference.md, docs/paris/reference.md):
-//   windowGain, streetGain: the night re-balanced for an aerial photograph (materials.js);
-//   apScale: the share of each view ray's air the aerial perspective counts (atmosphere.js): New York's
-//     photographers stood about 4 km off where the site's camera stands 17. Paris's stood 6 to 9 km off,
-//     as its camera does, but counting all of it (0.8) veiled the city in blue past the photographs (the
-//     camera's 1.3 km of height adds air they did not look through), and 0.4 left a 15 km overcast day a
-//     pale veil with the tower barely in it, where photograph 04 still draws it: 0.3, about 2.7 km;
-//   underDeck: the cloud deck's light on the air is held above the camera (Paris's camera is 1.3 km up,
-//     above a November stratus deck, but every photograph is taken from under it and the frame never
-//     shows the cloud);
-//   cie: the CIE overcast sky's gradient under a full deck (atmosphere.js);
-//   neutralDeck: a thick deck's light near neutral (look.js);
-//   greyKey: how much darker a full deck is printed (London: the grey-day photographs are leaden, and the
-//     frame's own metering lifted them to a pale veil; New York and Paris print them at the same key);
-//   tone, balance, saturation, contrast: the curve and the grade (Paris's photographs are warmer: limestone
-//     in afternoon light, where the model's camera-facing walls are lit from the side at noon in November).
+// The night gains are relative to the studio. air is the fraction of the near and distant
+// rays used when integrating haze, calibrated against the views in docs/cinema.md.
 export const STYLES = {
-  'new-york': { windowGain: 0.45, streetGain: 2.0, apScale: 0.25, underDeck: false, cie: 0, neutralDeck: false, tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.12, contrast: 1.14 },
-  paris: { windowGain: 0.45, streetGain: 2.0, apScale: 0.3, underDeck: true, cie: 1, neutralDeck: true, tone: THREE.ACESFilmicToneMapping, balance: [1.04, 1, 0.94], saturation: 1.1, contrast: 1.18 },
-  // London: Paris's air share and overcast handling (its photographers stood at 1 to 8 km; its camera is
-  // 9.3 km off and 1.4 km up), a cooler grade than Paris's (brick and slate under grey skies), and its
-  // streets brighter at night: the aerial photographs (09, 10) show a white grid of LED streets far
-  // brighter than the other cities' at the same gain (2 left them a faint glow, 3.5 still dim).
-  london: { windowGain: 0.45, streetGain: 5, greyKey: 0.3, apScale: 0.3, underDeck: true, cie: 1, neutralDeck: true, tone: THREE.ACESFilmicToneMapping, balance: [1.01, 1, 0.97], saturation: 1.08, contrast: 1.16 },
+  'new-york': { windowGain: 0.37, streetGain: 2.8, air: [0.105, 0.68], greyKey: 0.22, tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.12, contrast: 1.14 },
+  paris: { windowGain: 0.83, streetGain: 3.0, air: [0.11, 0.67], greyKey: 0.24, tone: THREE.ACESFilmicToneMapping, balance: [1.04, 1, 0.94], saturation: 1.1, contrast: 1.18 },
+  // Cooler stone and stronger street lights along the Thames.
+  london: { windowGain: 0.61, streetGain: 5, greyKey: 0.3, air: [0.09, 0.49], tone: THREE.ACESFilmicToneMapping, balance: [1.01, 1, 0.97], saturation: 1.08, contrast: 1.16 },
 }
 
-// The photoreal cities: fetch what they need as soon as the module loads.
-for (const id of ['new-york', 'paris', 'london']) {
-  useLoader.preload(THREE.TextureLoader, [`/models/${id}-ground.png`, `/models/${id}-cover.png`, `/models/${id}-context.png`])
-  useLoader.preload(THREE.FileLoader, [`/models/${id}-context.json`, `/models/${id}-context.bin`], (l) => l.setResponseType('arraybuffer'))
+const maps = (id) => ['ground', 'cover', 'context'].map((part) => `/models/${id}-${part}.png`)
+const surroundings = (id) => [`/models/${id}-context.json`, `/models/${id}-context.bin`]
+const binary = (loader) => loader.setResponseType('arraybuffer')
+
+// Kick off all six requests together, only for a city the visitor has selected.
+export function preloadCity(city) {
+  useGLTF.preload(city.glb, false, true)
+  useLoader.preload(THREE.TextureLoader, maps(city.id))
+  useLoader.preload(THREE.FileLoader, surroundings(city.id), binary)
 }
 
 export default function RealCity({ city, weather, lite = false, still = false, onReady, onTone }) {
   const style = STYLES[city.id]
   const { gl, scene, camera, size } = useThree()
   const { scene: gltf } = useGLTF(city.glb, false, true)
-  const [groundMap, coverMap, contextMap] = useLoader(THREE.TextureLoader, [city.ground, `/models/${city.id}-cover.png`, `/models/${city.id}-context.png`])
+  const [groundMap, coverMap, contextMap] = useLoader(THREE.TextureLoader, maps(city.id))
   // The country round the plinth: its extent, and its towers (scripts/models/context.mjs).
-  const [contextJson, towersBin] = useLoader(THREE.FileLoader, [`/models/${city.id}-context.json`, `/models/${city.id}-context.bin`], (l) => l.setResponseType('arraybuffer'))
+  const [contextJson, towersBin] = useLoader(THREE.FileLoader, surroundings(city.id), binary)
   const sun = useRef()
   const precip = useRef()
   const s = useRef(null)
+  const buffer = useMemo(() => new THREE.Vector2(), [])
+  const v = useMemo(() => {
+    const shot = framing(city.id, size.width / size.height)
+    if (CAM) {
+      const [bearing, elevation, distance, fov] = CAM
+      Object.assign(shot, { bearing, elevation, distance, fov })
+      if (CAM.length >= 7) shot.at = CAM.slice(4, 7)
+    }
+    return shot
+  }, [city, size.width, size.height])
 
   const gpu = useRef(null)
-  const { buildings, lights, ground, towers } = useMemo(() => {
+  const { buildings, lights, ground, towers, detail } = useMemo(() => {
     const o = prepareModel(gltf, city)
     o.updateWorldMatrix(true, false)
     // Without the PBR materials (?fx=-pbr, to compare): the studio's plaster.
     const mats = FX.pbr ? [realBuildingMaterial(city.offset, { plain: true, city: city.id }), realBuildingMaterial(city.offset, { city: city.id })] : [buildingMaterial(city.id, city.offset, { plain: true }), buildingMaterial(city.id, city.offset)]
+    const detail = detailLayer(o, coverMap, groundMap, city, lite)
+    if (FX.pbr) for (const m of mats) m.userData.uniforms.uHeights.value = detail.texture
     const buildings = new THREE.Mesh(o.geometry, mats)
     buildings.matrixAutoUpdate = false
     // The model's own transform (it is quantized), then where the city stands on the studio floor.
@@ -113,38 +115,51 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     towers.position.set(...city.offset)
     towers.castShadow = towers.receiveShadow = true
     towers.frustumCulled = false
-    return { buildings, lights, ground, towers }
-  }, [gltf, city, groundMap, coverMap, contextMap, contextJson, towersBin])
+    return { buildings, lights, ground, towers, detail }
+  }, [gltf, city, groundMap, coverMap, contextMap, contextJson, towersBin, lite])
 
   // The meshes' own GPU resources go when they do (the model's geometry is the loader's, shared).
   useEffect(
     () => () => {
       for (const m of [buildings.material, towers.material, ground.material, lights.material].flat()) m.dispose()
+      for (const mesh of detail.group.children) {
+        mesh.dispose()
+        mesh.geometry.dispose()
+        mesh.material.dispose()
+      }
+      detail.texture.dispose()
+      for (const t of [groundMap, coverMap, contextMap]) t.dispose()
       towers.geometry.dispose()
       ground.geometry.dispose()
       lights.geometry.dispose()
     },
-    [buildings, towers, ground, lights]
+    [buildings, towers, ground, lights, detail, groundMap, coverMap, contextMap]
   )
 
   // The GPU side (tables, targets, passes) lives exactly as long as the component is mounted.
   useEffect(() => {
     const atmosphere = new Atmosphere(gl, CLOUDS_GLSL)
-    const pipeline = new Pipeline(gl, atmosphere, { taa: FX.taa, bloom: FX.bloom })
+    const pipeline = new Pipeline(gl, atmosphere, { taa: FX.taa, bloom: FX.bloom, ssr: FX.ssr && !lite })
     gpu.current = { atmosphere, pipeline, sky: null }
     const prev = { toneMapping: gl.toneMapping, exposure: gl.toneMappingExposure, autoUpdate: gl.shadowMap.autoUpdate }
     gl.toneMapping = TONE ?? STYLES[city.id].tone
     gl.toneMappingExposure = 1
     gl.shadowMap.autoUpdate = false
-    scene.add(sun.current.target)
+    const { target, shadow } = sun.current
+    scene.add(target)
     onTone?.('night')
-    onReady?.(city.id)
+
     return () => {
+      scene.remove(target)
+      shadow.dispose()
+      if (import.meta.env.DEV) delete window.__real
+      realUniforms.tBuild.value = null
       camera.near = 400
       camera.far = 160000
       camera.updateProjectionMatrix()
       gl.toneMapping = prev.toneMapping
       gl.toneMappingExposure = prev.exposure
+      gl.shadowMap.autoUpdate = prev.autoUpdate
       scene.environment = null
       scene.background = null
       atmosphere.dispose()
@@ -158,18 +173,17 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     if (!gpu.current) return
     const { atmosphere, pipeline } = gpu.current
     const date = now()
-    const aspect = size.width / size.height
     if (!s.current) {
-      const l = realLookFor(city, date, weather?.[city.id], style)
+      const l = realLookFor(city, date, weather?.[city.id])
       blendLook(LOOK.current, l, l, 1)
       s.current = { target: l, at: 0, shadowDir: [0, 0, 0], frames: 4, exposure: 1 }
     }
     const st = s.current
     // Dev: a handle for inspecting the passes from the console or a script.
-    if (import.meta.env.DEV) window.__real = { buildings, ground, atmosphere, pipeline, gl, LOOK, s }
+    if (import.meta.env.DEV) window.__real = { buildings, detail, ground, atmosphere, pipeline, gl, LOOK, s }
     st.at -= dt
     if (st.at <= 0) {
-      st.target = realLookFor(city, date, weather?.[city.id], style)
+      st.target = realLookFor(city, date, weather?.[city.id])
       cityClock[city.id].uHour.value = localHour(city, date)
       cityClock[city.id].uDay.value = nightNumber(city, date)
       cityClock[city.id].uMonth.value = nightMonth(city, date)
@@ -180,20 +194,22 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     const l = LOOK.current
 
     // The camera: the city's view, drifting.
-    const v = viewOf(city, aspect)
     const t = STILL || still ? 0 : state.clock.elapsedTime
-    const bearing = (v.bearing + DRIFT.bearing * Math.sin((t * 2 * Math.PI) / DRIFT.bearingS)) * RAD
-    const elevation = (v.elevation + DRIFT.elevation * Math.sin((t * 2 * Math.PI) / DRIFT.elevationS)) * RAD
+    const bearing = (v.bearing + 1.65 * Math.sin(t * 2 * Math.PI / 138)) * RAD
+    const elevation = (v.elevation + 0.18 * Math.sin(t * 2 * Math.PI / 93)) * RAD
     const flat = v.distance * Math.cos(elevation)
-    camera.position.set(v.x - Math.sin(bearing) * flat, v.y + v.distance * Math.sin(elevation), v.z + Math.cos(bearing) * flat)
-    camera.lookAt(v.x, v.y, v.z)
+    const x = city.offset[0] + v.at[0]
+    const y = v.at[1]
+    const z = -v.at[2]
+    camera.position.set(x - Math.sin(bearing) * flat, y + v.distance * Math.sin(elevation), z + Math.cos(bearing) * flat)
+    camera.lookAt(x, y, z)
     camera.fov = v.fov
-    camera.near = 2000
+    camera.near = CAM?.[7] ?? 2000
     camera.far = 120000
 
     // The sky, the tables and the environment: again when the sun or the weather has moved enough.
     // The deck's light on the air: at the cloud's height, or (Paris) above the camera.
-    const deckH = style.underDeck ? Math.max(l.cloudH, Math.round((camera.position.y + 400) / 100) * 100) : l.cloudH
+    const deckH = Math.max(l.cloudH, Math.ceil((v.distance * Math.sin((v.elevation + 0.18) * RAD) + y + 300) / 100) * 100)
     const key = [...l.sunTrue, l.mieExt, l.cover, l.night, l.rain, deckH].map((x) => x.toFixed(3)).join()
     if (key !== gpu.current.sky) {
       gpu.current.sky = key
@@ -207,7 +223,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
         cloudShift: l.cloudShift,
         // The share of the sky the deck covers lights the air beneath it.
         deck: FX.clouds ? { h: deckH / 1000, sun: l.sunThrough, L: l.cloudLit.map((v) => (v * l.cover) / l.sunE) } : { h: 0, sun: 1, L: [0, 0, 0] },
-        cie: FX.clouds ? style.cie * Math.min(1, Math.max(0, (l.cover - 0.7) / 0.3)) : 0,
+        cie: FX.clouds ? Math.min(1, Math.max(0, (l.cover - 0.7) / 0.3)) : 0,
       })
       scene.environment = FX.ibl ? env : null
       st.exposure = exposureFor(l, atmosphere.skyIrradiance)
@@ -236,8 +252,12 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     plasterUniforms.uLit.value = l.lit
     plasterUniforms.uLate.value = l.late
     plasterUniforms.uWet.value = l.wet
-    plasterUniforms.uTime.value = state.clock.elapsedTime
-    signSpill(plasterUniforms.uSpill.value, state.clock.elapsedTime)
+    plasterUniforms.uTime.value = t
+    signSpill(plasterUniforms.uSpill.value, t)
+    for (const mesh of detail.group.children) {
+      mesh.material.userData.sun.value = FX.clouds ? l.sunThrough : 1
+      mesh.material.emissive.setRGB(0.014, 0.012, 0.009).multiplyScalar(l.night)
+    }
     const ru = realUniforms
     ru.uSunDirW.value.fromArray(l.sunDir)
     // A sky under an eighth covered casts too little shadow to be worth the noise in every pixel; the
@@ -246,6 +266,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     ru.uCloudH.value = l.cloudH
     ru.uCloudShift.value.fromArray(l.cloudShift)
     ru.uCloudOpacity.value = l.cloudOpacity
+    ru.uSnow.value = l.snow
     ru.uWetness.value = FX.wet ? l.wet : 0
     ru.uWind.value.fromArray(l.wind)
     ru.uWindSpeed.value = l.windMs
@@ -255,10 +276,10 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     ru.uStreetGain.value = style.streetGain
 
     // The frame.
-    const buffer = gl.getDrawingBufferSize(new THREE.Vector2())
+    gl.getDrawingBufferSize(buffer)
     pipeline.setSize(buffer.x, buffer.y)
     pipeline.jitter(camera)
-    pipeline.render(scene, camera, { buildings: [buildings, lights, towers], ground: [ground], late: [precip.current].filter(Boolean) }, {
+    pipeline.render(scene, camera, { buildings: [buildings, lights, towers, detail.group], ground: [ground], late: [precip.current].filter(Boolean) }, {
       exposure: st.exposure,
       // By day a camera meters the frame itself (half its exposure here); after dark the incident reading
       // and its ceiling decide, so the night is not lifted to grey.
@@ -270,8 +291,8 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       balance: FX.grade ? style.balance : [1, 1, 1],
       saturation: FX.grade ? style.saturation : 1,
       contrast: FX.grade ? style.contrast : 1,
-      lift: 0,
-      bloom: 0.04,
+      lift: 0.009 * l.night,
+      bloom: 0.035 + 0.05 * l.night,
       sunE: l.sunE,
       sunDir: l.sunTrue,
       aerial: FX.aerial,
@@ -284,8 +305,17 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       mieScat: l.mieScat,
       gtao: FX.gtao ? 0.6 : 0,
       origin: city.offset,
-      apScale: style.apScale,
+      air: style.air,
+      distance: v.distance,
+      fog: l.fog,
+      rain: l.rain,
+      precipitation: Math.max(l.rain, l.snow) > 0.01,
     })
+    if (!gpu.current.ready) {
+      gpu.current.ready = true
+      performance.mark('schwe-frame')
+      onReady?.(city.id)
+    }
     // Obstruction lights' size by distance (as Maquette does).
     const u = lights.material.uniforms
     u.uPx.value = gl.getPixelRatio()
@@ -297,10 +327,11 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       <directionalLight ref={sun} castShadow shadow-mapSize={[lite ? 2048 : 4096, lite ? 2048 : 4096]} shadow-bias={-0.0004} shadow-normalBias={2.5} shadow-radius={1.5} />
       <primitive object={buildings} />
       <primitive object={towers} />
+      <primitive object={detail.group} />
       <primitive object={lights} />
       <primitive object={ground} />
       <group ref={precip} position={city.offset}>
-        <Precip city={city} look={LOOK} count={lite ? 3500 : 9000} />
+        <Precip lens still={still || STILL} city={city} look={LOOK} count={lite ? 3500 : 9000} />
       </group>
     </>
   )

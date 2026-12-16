@@ -45,6 +45,7 @@ const pct = (a, p) => {
 }
 
 const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL || undefined,
   headless: HEADLESS,
   args: ['--ignore-gpu-blocklist', '--enable-gpu', '--enable-gpu-rasterization', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--window-size=1920,1080'],
 })
@@ -75,11 +76,21 @@ await page.addInitScript(() => {
 })
 await fixtureRoutes(page, AT, WX)
 const q = new URLSearchParams(QUERY)
-q.set('lite', '0')
+if (!q.has('lite')) q.set('lite', '0')
 await page.goto(`${URL_}?${q}#${CITY}`)
-await page.waitForSelector('.loader.is-done', { timeout: 300000 })
+await page.waitForSelector('.loader.is-done', { state: 'attached', timeout: 300000 })
 await page.waitForTimeout(WARMUP * 1000)
 
+const resources = await page.evaluate(() => {
+  const models = performance.getEntriesByType('resource').filter((e) => e.name.includes('/models/'))
+  return {
+    modelRequests: models.length,
+    modelBytes: models.reduce((n, e) => n + e.decodedBodySize, 0),
+    heapBytes: performance.memory?.usedJSHeapSize,
+    gpuObjects: window.__real?.gl.info.memory,
+    firstFrameMs: performance.getEntriesByName('schwe-frame')[0]?.startTime,
+  }
+})
 const result = await page.evaluate(async (seconds) => {
   const gl = document.querySelector('canvas').getContext('webgl2')
   const info = gl.getExtension('WEBGL_debug_renderer_info')
@@ -115,6 +126,7 @@ console.log(JSON.stringify({
   city: CITY,
   shot: SHOT.name,
   url: page.url(),
+  ...resources,
   renderer: result.renderer,
   software: /swiftshader|llvmpipe|software/i.test(result.renderer),
   canvas: result.size,

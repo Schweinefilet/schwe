@@ -1,5 +1,7 @@
 # Rendering New York photoreal in the browser: what the game engines do, and what this scene needs
 
+> This study records the November views. See the [December review](cinema.md) for the revised camera settings, comparisons and hardware measurements.
+
 Written 2026-11-22 for the photoreal New York (src/city/real/). The question: which techniques from current
 game renderers would make the New York model read as a photograph, and which of them earn their cost in
 WebGL 2 through three.js.

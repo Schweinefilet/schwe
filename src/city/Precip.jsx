@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 
@@ -22,7 +22,23 @@ const VERT = /* glsl */ `
   void main() {
     float order = fract(seed.x * 7.13 + seed.z * 3.71);
     float speed = uFall * (0.8 + 0.4 * fract(seed.x * 51.7));
+    #ifdef LENS
+    speed *= 0.6 + 0.8 * seed.z * seed.z;
+    #endif
     float t = fract(seed.y + uTime * speed);
+    #ifdef LENS
+    // Near-camera particles in screen space. Project wind onto camera right.
+    // Keep the same angle in portrait, and vary distance, speed and opacity together.
+    float nearF = seed.z * seed.z;
+    float aspect = projectionMatrix[0][0] / projectionMatrix[1][1];
+    float lean = dot(uLean, vec2(viewMatrix[0][0], viewMatrix[2][0]));
+    float fall = t - seed.w * (0.004 + 0.018 * nearF);
+    vec2 p = vec2(seed.x, 1.0 - fall);
+    p.x = fract(p.x + aspect * (t * lean + uSway * 0.00065 * sin(uTime + 21.0 * seed.x))) + aspect * (fall - t) * lean;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+    gl_PointSize = uSize * (0.46 + 1.25 * nearF);
+    vFade = step(order, uAmount) * (0.19 + 0.81 * nearF) * smoothstep(0.0, 0.04, t);
+    #else
     float y = (1.0 - t) * uBox.y;
     vec3 p = vec3((seed.x * 2.0 - 1.0) * uBox.x, y, (seed.z * 2.0 - 1.0) * uBox.z);
     // The fall leans with the wind: farther downwind the lower it is.
@@ -32,6 +48,7 @@ const VERT = /* glsl */ `
     vFade = step(order, uAmount) * smoothstep(0.0, 0.06, t) * (0.5 + 0.5 * fract(seed.z * 91.3));
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
     gl_PointSize = uSize * (0.6 + 0.8 * fract(seed.y * 33.1));
+    #endif
   }
 `
 const FRAG = /* glsl */ `
@@ -41,16 +58,18 @@ const FRAG = /* glsl */ `
   varying float vFade;
   void main() {
     float a = uAlpha * vFade;
-    if (uRound > 0.5) a *= smoothstep(0.5, 0.2, length(gl_PointCoord - 0.5));
+    if (uRound > 0.5) a *= 1.0 - smoothstep(0.16, 0.5, length(gl_PointCoord - 0.5));
     if (a < 0.003) discard;
     gl_FragColor = vec4(uColor, a);
   }
 `
 
 function seeds(count, perDrop) {
+  let state = 137
+  const rand = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296)
   const a = new Float32Array(count * perDrop * 4)
   for (let i = 0; i < count; i++) {
-    const s = [Math.random(), Math.random(), Math.random()]
+    const s = [rand(), rand(), rand()]
     for (let k = 0; k < perDrop; k++) a.set([...s, k], (i * perDrop + k) * 4)
   }
   const g = new THREE.BufferGeometry()
@@ -60,12 +79,14 @@ function seeds(count, perDrop) {
   return g
 }
 
-const material = (uniforms) =>
+const material = (lens, uniforms) =>
   new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: FRAG,
     transparent: true,
     depthWrite: false,
+    depthTest: !lens,
+    defines: lens ? { LENS: 1 } : {},
     uniforms: {
       uTime: { value: 0 },
       uAmount: { value: 0 },
@@ -79,18 +100,22 @@ const material = (uniforms) =>
     },
   })
 
-export default function Precip({ city, look, count }) {
+export default function Precip({ city, look, count, lens = false, still = false }) {
   const rain = useRef()
   const snow = useRef()
   const parts = useMemo(
     () => ({
       rainGeo: seeds(count, 2),
       snowGeo: seeds(Math.round(count * 0.7), 1),
-      rainMat: material({ uFall: { value: 0.75 }, uLength: { value: 60 }, uRound: { value: 0 } }),
-      snowMat: material({ uFall: { value: 0.07 }, uLength: { value: 0 }, uRound: { value: 1 } }),
+      rainMat: material(lens, { uFall: { value: 0.75 }, uLength: { value: 60 }, uRound: { value: 0 } }),
+      snowMat: material(lens, { uFall: { value: 0.07 }, uLength: { value: 0 }, uRound: { value: 1 } }),
     }),
-    [count]
+    [count, lens]
   )
+  // Geometry and materials passed as props live outside Fiber's disposal tree.
+  useEffect(() => () => {
+    for (const resource of Object.values(parts)) resource.dispose()
+  }, [parts])
   // The plinth's frame: x along its axis, z across (as the plinth's own slab is turned).
   const turn = Math.PI / 2 - (city.axisBearing * Math.PI) / 180
   const sin = Math.sin((city.axisBearing * Math.PI) / 180)
@@ -107,14 +132,18 @@ export default function Precip({ city, look, count }) {
       m.visible = amount > 0.01
       if (!m.visible) continue
       const u = m.material.uniforms
-      u.uTime.value = clock.elapsedTime
+      u.uTime.value = still ? 0 : clock.elapsedTime
       u.uAmount.value = amount
       u.uBox.value.set(city.halfLength * 1.05, HEIGHT, city.halfWidth * 1.05)
       // look.lean is (east, south) in the model's frame: turn it into the plinth's.
       const [e, s] = l.lean
       u.uLean.value.set(e * sin + -s * cos, e * cos - -s * sin)
       u.uColor.value.setRGB(...day).lerp(TMP.setRGB(...night), l.night)
-      u.uAlpha.value = alpha
+      if (lens) {
+        u.uLean.value.set(e, s)
+        u.uColor.value.setRGB(0.87, 0.91, 0.99)
+      }
+      u.uAlpha.value = lens ? alpha * (0.49 - 0.18 * l.night) : alpha
       u.uSway.value = sway
       u.uSize.value = size
     }

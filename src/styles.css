@@ -1,6 +1,6 @@
-/* The interface over the studio: type and a few controls laid straight on the picture, and the weather
+/* The interface over the city: type and a few controls laid straight on the picture, and the weather
    in full on frosted glass (WeatherPanel.jsx). Two faces: Playwrite AU VIC (a connected hand, never
-   letter-spaced: tracking breaks its joins) for names; Source Sans 3 (a quiet humanist sans, tabular
+   letter-spaced: tracking breaks its joins) for the wordmark; Source Sans 3 (a quiet humanist sans, tabular
    figures) for everything that is read rather than looked at.
    Two tones, set on <html data-tone> by the scene (App.jsx) from what is behind the type: over the lit
    plaster, ink on paper; after dark, white and pastel on indigo. Every colour below is a token that the
@@ -25,19 +25,19 @@
 :root {
   /* After dark (the default: the page paints dark before the scene says otherwise). */
   --ui-white: #fff; /* primary text */
-  --ui-lavender: #e6e3ff; /* lines, rings */
-  --ui-peach: #ffd2bd; /* temperature */
+  --ui-lavender: #e6edf5; /* lines, rings */
+  --ui-peach: #ffdaab; /* temperature */
   --ui-mist: #d4e2ff; /* water */
-  --ui-text-2: #d4d1ee;
-  --ui-text-3: #b4b1d0;
+  --ui-text-2: #e5ebf3;
+  --ui-text-3: #ccd5e0;
   /* As triples, for translucent strokes and fills. */
-  --ui-line: 230, 227, 255;
-  --ui-peach-rgb: 255, 210, 189;
+  --ui-line: 218, 231, 244;
+  --ui-peach-rgb: 255, 218, 171;
   --ui-mist-rgb: 212, 226, 255;
   --ui-shine: 255, 255, 255;
   --ui-glow: rgba(var(--ui-line), 0.35);
   /* What sits behind type: scrims, glass, the halo under each glyph. Indigo, never neutral black. */
-  --ui-ink: 8, 7, 28;
+  --ui-ink: 6, 15, 28;
   /* Tight: a wide glyph shadow merges, over a line of type, into a dark block. The scrim does the rest. */
   --ui-halo: 0 0 2px rgba(var(--ui-ink), 0.75), 0 0 7px rgba(var(--ui-ink), 0.5), 0 0 14px rgba(var(--ui-ink), 0.2);
   --ui-glow-white: 0 0 16px rgba(var(--ui-shine), 0.2);
@@ -83,29 +83,20 @@ body {
   font-family: var(--font-text);
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
-  touch-action: none;
+  touch-action: pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
 .wx-panel {
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   user-select: text;
   -webkit-user-select: text;
 }
 
 button {
   font-family: inherit;
-}
-
-#fade {
-  position: fixed;
-  inset: 0;
-  background: #000;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 2;
 }
 
 /* Shared pieces ---------------------------------------------------------------------------------- */
@@ -129,33 +120,38 @@ button {
   outline: none;
 }
 
-/* A city's name, and the line under it (local time and weather). */
 .city-type__name {
-  font-family: var(--font-script);
-  font-size: var(--t-name);
-  font-weight: 300;
-  line-height: 1.5;
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: clamp(1.55rem, 2.4vw, 2.1rem);
+  font-weight: 550;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
 }
 
 .city-type__meta {
-  margin-top: 0.25em;
+  margin-top: 0.22em;
   color: var(--ui-text-2);
+  font-size: 1.05rem;
 }
 
-/* Over the studio --------------------------------------------------------------------------------- */
-
-/* The interface's one layer (CityPanel.jsx): the name, the corner readout, the cities and "more weather"
-   laid on the picture; "more weather" opens the expanded view (.wx-panel, WeatherPanel.jsx), frosted glass
-   over the whole frame, each card rising in a little after the one before (--i). */
+/* Keep the middle of the image clear. The edge shading belongs to the photograph,
+   not to the studio, which has a uniform backdrop of its own. */
 .city-type {
   --in: 1;
+  --pad: clamp(22px, 3vw, 52px);
+  --left: max(var(--pad), env(safe-area-inset-left));
+  --right: max(var(--pad), env(safe-area-inset-right));
+  --base: max(clamp(28px, 4.2vh, 52px), calc(env(safe-area-inset-bottom) + 12px));
+  --top-shade: 17%;
+  --bottom-shade: 29%;
   position: fixed;
   inset: 0;
   z-index: 1;
   pointer-events: none;
   color: var(--ui-white);
   transition: color var(--dur-slow) var(--ease-soft);
-  text-shadow: var(--ui-halo), var(--ui-glow-white);
+  text-shadow: 0 1px 4px rgba(var(--ui-ink), 0.48);
 }
 
 .city-type::before {
@@ -163,50 +159,46 @@ button {
   position: absolute;
   inset: 0;
   z-index: -1;
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-soft);
+  background:
+    linear-gradient(to bottom, rgba(var(--ui-ink), 0.72), transparent var(--top-shade)),
+    linear-gradient(to top, rgba(var(--ui-ink), 0.92), transparent var(--bottom-shade)),
+    radial-gradient(ellipse 38% 27% at 0 100%, rgba(var(--ui-ink), 0.5), transparent);
 }
 
-/* The expanded view dims the whole frame instead: one soft pool of dusk behind the glass. */
 .city-type.is-open::before {
-  opacity: 1;
-  background: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(var(--ui-ink), 0.5), rgba(var(--ui-ink), 0.22) 70%, rgba(var(--ui-ink), 0.12) 100%);
+  background: rgba(var(--ui-ink), 0.68);
+  backdrop-filter: blur(22px) saturate(0.8);
+  -webkit-backdrop-filter: blur(22px) saturate(0.8);
 }
 
 .wx-corner {
   position: absolute;
-  left: max(24px, env(safe-area-inset-left));
-  bottom: max(24px, env(safe-area-inset-bottom));
-}
-
-.wx-corner__temp {
+  left: var(--left);
+  bottom: var(--base);
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  margin-top: 0.35rem;
+  gap: 1.15rem;
+  max-width: 33vw;
 }
 
-.wx-corner__temp .meta {
-  color: var(--ui-text-2);
-  line-height: 1.35;
-}
-
-.wx-corner__deg,
-.wx-head__deg {
-  font-weight: 200;
-  line-height: 0.9;
-  letter-spacing: -0.03em;
+.wx-corner__deg, .wx-head__deg {
+  font-weight: 300;
+  line-height: 0.96;
+  letter-spacing: -0.055em;
   font-variant-numeric: tabular-nums;
-  background: linear-gradient(170deg, var(--ui-white) 30%, var(--ui-peach) 75%, var(--ui-lavender));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  text-shadow: none;
-  filter: drop-shadow(0 0 2px rgba(var(--ui-ink), 0.7)) drop-shadow(0 0 14px rgba(var(--ui-peach-rgb), 0.25));
+  white-space: nowrap;
 }
 
 .wx-corner__deg {
-  font-size: 2.6rem;
+  font-size: clamp(3.5rem, 5.6vw, 5rem);
+}
+
+.wx-corner__deg small, .wx-head__deg small {
+  font-size: 0.35em;
+  vertical-align: top;
+  line-height: 1.65;
+  padding-left: 0.06em;
+  font-weight: 400;
 }
 
 .wx-line--soft {
@@ -281,23 +273,30 @@ button {
 .wx-more,
 .wx-close {
   position: fixed;
-  right: max(72px, env(safe-area-inset-right));
-  bottom: max(20px, env(safe-area-inset-bottom));
+  right: var(--right);
+  bottom: calc(var(--base) + 10px);
+  font-size: 1rem;
+  border-color: rgba(var(--ui-line), 0.52);
 }
 
-/* The expanded view. */
+/* The forecast scrolls as a single surface, including on short landscape screens. */
 .wx-panel {
   --gap: clamp(10px, 1.1vw, 16px);
-  --glass: rgba(var(--ui-ink), 0.38);
-  --edge: rgba(var(--ui-line), 0.2);
+  --glass: rgba(var(--ui-ink), 0.60);
+  --edge: rgba(var(--ui-line), 0.16);
   position: absolute;
-  top: max(clamp(20px, 4vh, 44px), env(safe-area-inset-top));
-  right: max(72px, env(safe-area-inset-right));
-  bottom: max(80px, env(safe-area-inset-bottom));
-  left: max(clamp(20px, 3vw, 44px), env(safe-area-inset-left));
+  top: calc(72px + env(safe-area-inset-top));
+  right: var(--right);
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  left: var(--left);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  align-content: start;
+  padding: 2px;
   display: grid;
   grid-template-columns: 1.05fr 1fr 1fr 1.05fr;
-  grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(min-content, 1.25fr) minmax(182px, 1fr) auto;
   grid-template-areas:
     'head  hours hours week'
     'wind  rain  sun   week'
@@ -318,7 +317,6 @@ button {
 }
 
 .wx-card {
-  --rise: calc((1 - var(--in)) * (14px + var(--i, 0) * 6px));
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -326,27 +324,34 @@ button {
   display: flex;
   flex-direction: column;
   padding: clamp(12px, 1.3vw, 20px);
-  border-radius: 22px;
-  background:
-    radial-gradient(120% 80% at 0% 0%, rgba(var(--ui-line), 0.13), rgba(var(--ui-line), 0) 60%),
-    radial-gradient(90% 70% at 100% 100%, rgba(var(--ui-peach-rgb), 0.08), rgba(var(--ui-peach-rgb), 0) 60%),
-    var(--glass);
+  border-radius: 16px;
   border: 1px solid var(--edge);
-  box-shadow: inset 0 1px 0 rgba(var(--ui-shine), 0.12), 0 18px 50px -20px rgba(var(--ui-ink), 0.7);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
-  backdrop-filter: blur(18px) saturate(1.15);
-  transform: translateY(var(--rise));
+  background: var(--glass);
+}
+
+.wx-panel:not(:has(.wx-card--rain)) .wx-card--wind {
+  grid-column: 1 / 3;
+}
+
+.wx-close {
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+}
+
+.wx-hours:focus-visible, .wx-panel:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .wx-head {
   grid-area: head;
   justify-content: flex-end;
+  min-height: min-content;
 }
 
 .wx-panel .wx-head .city-type__name {
   font-size: clamp(1.7rem, 1.1rem + 1.6vw, 2.6rem);
-  font-weight: 200;
-  line-height: 1.6;
+  font-weight: 550;
+  line-height: 1.05;
   text-shadow: 0 0 2px rgba(var(--ui-ink), 0.6), 0 0 26px var(--ui-glow);
 }
 
@@ -366,12 +371,13 @@ button {
   display: flex;
   align-items: flex-end;
   gap: 0.9rem;
+  flex-wrap: wrap;
   margin-top: auto;
   padding-top: 0.6rem;
 }
 
 .wx-head__deg {
-  font-size: clamp(3.4rem, 2.2rem + 3.6vw, 5.8rem);
+  font-size: clamp(3.2rem, 4.8vw, 5.4rem);
 }
 
 .wx-head__aside {
@@ -802,12 +808,11 @@ button {
 .wx-stats {
   grid-area: stats;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
   gap: var(--gap);
 }
 
 .wx-stat {
-  --rise: calc((1 - var(--in)) * 50px);
   gap: 0.35rem;
   padding: clamp(10px, 1vw, 16px);
   border-radius: 18px;
@@ -854,11 +859,10 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Below the desktop grid: the head and the day on top, the week beside the readings. */
 @media (max-width: 1100px) {
   .wx-panel {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: auto minmax(0, 1fr) minmax(0, 0.8fr) auto;
+    grid-template-rows: max-content minmax(200px, 1fr) minmax(186px, 0.8fr) auto;
     grid-template-areas:
       'head  head  week'
       'hours hours week'
@@ -871,82 +875,28 @@ button {
   }
 }
 
-/* Phones: what fits one screen. The head, the day, the next two hours and four readings. */
-/* Phones: the edges are the top and the bottom only. The day's line at the top with three readings
-   under it; the chance of rain above the corner; the week and the rest are in "more weather". */
-@media (max-width: 640px) {
-  .city-type::before {
-    background:
-      linear-gradient(to bottom, rgba(var(--ui-ink), 0.55), rgba(var(--ui-ink), 0) 26%),
-      linear-gradient(to top, rgba(var(--ui-ink), 0.6), rgba(var(--ui-ink), 0) 34%);
-  }
-
-  .wx-more,
-  .wx-close {
-    right: max(16px, env(safe-area-inset-right));
-  }
-}
-
-@media (max-width: 640px) {
+@media (max-width: 860px) {
   .wx-panel {
-    --gap: 8px;
-    right: max(44px, env(safe-area-inset-right));
-    left: max(14px, env(safe-area-inset-left));
-    top: max(64px, env(safe-area-inset-top));
-    bottom: max(76px, env(safe-area-inset-bottom));
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-    grid-template-areas: 'head' 'hours' 'rain' 'stats';
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
+    grid-template-areas: none;
+    gap: 10px;
   }
 
-  .wx-card--week,
-  .wx-card--wind,
-  .wx-card--sun {
-    display: none;
+  .wx-panel .wx-card, .wx-panel .wx-stats,
+  .wx-panel:not(:has(.wx-card--rain)) .wx-card--wind {
+    grid-area: auto;
   }
 
-  .wx-card {
-    padding: 12px 14px;
-    border-radius: 18px;
-  }
-
-  .wx-card--rain .wx-plot--nowcast {
-    min-height: 28px;
-    max-height: 44px;
-  }
-
-  .wx-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .wx-stat:nth-child(n + 5),
-  .wx-head__outlook,
-  .wx-axis .is-minor,
-  .wx-wide {
-    display: none;
-  }
-
-  .wx-stat {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: 0.6rem;
-  }
-
-  .wx-stat .wx-card__title {
-    flex-basis: 100%;
-  }
-
-  .wx-stat .wx-card__note {
-    flex: 1;
-    min-width: 0;
-  }
-}
-
-@media (max-height: 700px) and (min-width: 641px) {
-  .wx-stat .wx-card__note {
-    display: none;
-  }
+  .wx-card { padding: 16px; }
+  .wx-head { min-height: auto; }
+  .wx-card--hours { min-height: 220px; }
+  .wx-card--week { min-height: 295px; }
+  .wx-card--rain { min-height: 120px; }
+  .wx-card--sun, .wx-card--wind { min-height: 202px; }
+  .wx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wx-axis .is-minor, .wx-wide { display: none; }
 }
 
 /* By day: ink on paper. The glass turns to frosted white, the pastels to their deeper selves. ------- */
@@ -982,135 +932,89 @@ button {
   background: rgba(var(--ui-ink), 0.55);
 }
 
-/* The studio (city/Stage.jsx): the whole window. ---------------------------------------------------- */
-
 .stage {
   position: fixed !important;
   inset: 0;
-  transition: opacity var(--dur-base) var(--ease-soft);
+  transition: opacity 0.65s var(--ease-soft);
 }
 
-.stage.is-veiled {
-  opacity: 0;
-}
+.stage.is-veiled { opacity: 0; transition-duration: 0.34s; }
 
-/* The name, top left. */
 .wordmark {
   position: absolute;
-  top: max(20px, env(safe-area-inset-top));
-  left: max(24px, env(safe-area-inset-left));
+  left: var(--left);
+  top: calc(16px + env(safe-area-inset-top));
   font-family: var(--font-script);
-  font-size: var(--t-name);
-  font-weight: 300;
-  text-shadow: var(--ui-halo);
+  font-size: 1.55rem;
+  font-weight: 400;
 }
 
-/* The three cities: the one control that moves the camera. Bottom centre; on a phone, top centre. */
+.credit {
+  position: absolute;
+  top: calc(32px + env(safe-area-inset-top));
+  right: var(--right);
+  margin: 0;
+  color: var(--ui-text-2);
+  font-size: var(--t-fine);
+  text-align: right;
+  pointer-events: auto;
+}
+
+.credit a { color: inherit; text-underline-offset: 3px; }
+.credit a:hover { color: var(--ui-white); }
+
 .cities {
   position: absolute;
   left: 50%;
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: calc(var(--base) + 10px);
   transform: translateX(-50%);
   display: flex;
-  gap: clamp(0.2rem, 1.4vw, 1.2rem);
+  gap: clamp(0.75rem, 1.6vw, 1.75rem);
   pointer-events: auto;
-  transition: opacity var(--dur-quick) ease;
 }
 
-.city-type.is-open .cities,
-.city-type.is-open .wordmark,
-.city-type.is-open .credit {
-  opacity: 0;
-  pointer-events: none;
-}
-
+.city-type.is-open .cities { visibility: hidden; }
 .cities__item {
   position: relative;
   min-height: 44px;
-  padding: 0 0.9rem;
+  padding: 0 0.5rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 6px;
   background: none;
-  color: var(--ui-text-3);
-  font-family: var(--font-script);
-  font-size: var(--t-name);
-  font-weight: 300;
+  color: rgba(var(--ui-shine), 0.79);
+  font: 500 1.075rem var(--font-text);
   white-space: nowrap;
-  text-shadow: var(--ui-halo);
+  text-shadow: inherit;
   cursor: pointer;
   transition: color var(--dur-quick) ease;
 }
 
-.cities__item:hover {
-  color: var(--ui-white);
-}
+:where(:root[data-tone='day']) .cities__item { color: var(--ui-text-2); }
+.cities .cities__item:hover,
+.cities .cities__item[aria-current='true'] { color: var(--ui-white); }
 
-.cities__item[aria-current='true'] {
-  color: var(--ui-white);
-  cursor: default;
-}
-
-/* A hairline under the city in view. */
 .cities__item::after {
   content: '';
   position: absolute;
-  left: 0.9rem;
-  right: 0.9rem;
-  bottom: 6px;
-  height: 1px;
-  background: currentColor;
+  inset: auto 0.5rem 0;
+  height: 2px;
+  background: var(--ui-peach);
   transform: scaleX(0);
   transition: transform var(--dur-base) var(--ease-out);
 }
 
-.cities__item[aria-current='true']::after {
-  transform: scaleX(1);
-}
+.cities__item[aria-current='true']::after { transform: scaleX(1); }
+.cities__item:focus-visible, .credit a:focus-visible { outline: var(--focus-ring); }
+.wx-note { margin-top: 0.3em; font-size: var(--t-fine); }
 
-.cities__item:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: -4px;
-  box-shadow: var(--focus-glow);
-}
-
-/* Under the time: the weather could not be read, or is being read. */
-.wx-note {
-  margin-top: 0.3em;
-  color: var(--ui-text-3);
-  font-size: var(--t-fine);
-}
-
-/* Whose data this is. Top right, small. */
-.credit {
-  position: absolute;
-  top: max(22px, env(safe-area-inset-top));
-  right: max(24px, env(safe-area-inset-right));
-  max-width: min(46vw, 30rem);
-  color: var(--ui-text-3);
-  font-size: var(--t-fine);
-  line-height: 1.4;
-  text-align: right;
-  text-shadow: var(--ui-halo);
-  pointer-events: auto;
-}
-
-.credit a {
-  color: inherit;
-  text-underline-offset: 2px;
-}
-
-.credit a:hover {
-  color: var(--ui-white);
-}
-
-.wx-more,
-.wx-close {
-  right: max(24px, env(safe-area-inset-right));
-  color: var(--ui-white);
-}
-
-.wx-panel {
-  right: max(clamp(20px, 3vw, 44px), env(safe-area-inset-right));
+.switching {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ui-text-2);
+  pointer-events: none;
+  animation: wx-panel-in 0.4s 0.55s both;
 }
 
 /* Before the first model is up: the name on the backdrop, breathing. */
@@ -1132,6 +1036,7 @@ button {
 }
 
 .loader__name {
+  text-align: center;
   font-family: var(--font-script);
   font-size: var(--t-title);
   font-weight: 300;
@@ -1140,7 +1045,7 @@ button {
 
 .loader__note {
   margin-top: 1rem;
-  color: #b4b1d0;
+  color: #ccd5e0;
   font-size: var(--t-meta);
   letter-spacing: var(--track-label);
   text-align: center;
@@ -1167,51 +1072,46 @@ button {
   text-align: center;
 }
 
+@media (max-width: 930px) {
+  .city-type { --top-shade: 27%; --bottom-shade: 24%; }
+  .cities { top: calc(58px + env(safe-area-inset-top)); bottom: auto; gap: 1.3rem; }
+  .wx-corner { max-width: calc(100vw - var(--left) - var(--right) - 135px); }
+}
+
 @media (max-width: 640px) {
-  .cities {
-    top: max(56px, calc(env(safe-area-inset-top) + 48px));
-    bottom: auto;
-    gap: 0;
+  .city-type {
+    --pad: 16px;
+    --base: max(22px, calc(env(safe-area-inset-bottom) + 12px));
   }
+  .credit { top: calc(23px + env(safe-area-inset-top)); max-width: calc(100% - 105px); }
+  .credit__more { display: none; }
+  .wordmark { font-size: 1.15rem; top: calc(13px + env(safe-area-inset-top)); }
+  .cities { gap: 0.9rem; }
+  .cities__item { font-size: 1rem; }
+  .wx-more { bottom: calc(var(--base) + 2px); padding: 0 0.85rem; font-size: 0.95rem; }
+  .wx-corner { gap: 0.7rem; max-width: calc(100vw - var(--left) - var(--right) - 118px); }
+  .wx-corner__deg { font-size: clamp(2.4rem, 12vw, 3.4rem); }
+  .wx-corner .city-type__meta { font-size: 0.92rem; }
+  .wx-corner .city-type__name { font-size: 1.4rem; }
+  .wx-corner__deg small { display: none; }
+}
 
-  .cities__item {
-    padding: 0 0.7rem;
-    font-size: 1rem;
-  }
+@media (max-width: 375px) {
+  .credit { top: calc(14px + env(safe-area-inset-top)); line-height: 1.35; }
+  .cities { top: calc(62px + env(safe-area-inset-top)); }
+  .wx-more { padding: 0 0.7rem; }
+  .wx-more svg { display: none; }
+  .wx-corner { max-width: calc(100vw - 126px); gap: 0.45rem; }
+  .wx-corner .city-type__name { font-size: 1.2rem; }
+}
 
-  .cities__item::after {
-    left: 0.7rem;
-    right: 0.7rem;
-  }
-
-  .credit {
-    top: max(24px, env(safe-area-inset-top));
-    right: max(16px, env(safe-area-inset-right));
-    max-width: 72vw;
-    white-space: nowrap;
-  }
-
-  .credit__more {
-    display: none;
-  }
-
-  .wordmark,
-  .wx-corner {
-    left: max(16px, env(safe-area-inset-left));
-  }
-
-  .wx-more,
-  .wx-close {
-    right: max(16px, env(safe-area-inset-right));
-  }
-
-  .wx-panel {
-    right: max(14px, env(safe-area-inset-right));
-  }
+@media (max-height: 520px) {
+  .city-type { --top-shade: 38%; --bottom-shade: 38%; --base: 14px; }
+  .wx-panel { top: 60px; bottom: 66px; }
+  .wx-close { bottom: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .loader__name {
-    animation: none;
-  }
+  .loader__name, .wx-panel { animation: none; }
+  .stage, .stage.is-veiled, .cities__item::after { transition-duration: 0.12s; }
 }

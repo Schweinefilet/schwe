@@ -2,15 +2,16 @@ import * as THREE from 'three'
 import { AP_RANGE, AP_SIZE } from './atmosphere.js'
 import { realUniforms } from './materials.js'
 
-// The photoreal New York's frame, pass by pass:
+// The photographic renderer's frame, pass by pass:
 //
 //   1. the buildings into an HDR target (half float, with a depth texture);
-//   2. a copy of their radiance and view depth (float), for the ground's reflections;
-//   3. the ground (streets, parks, water) and the rain into the same target, reflecting the copy;
+//   2. a copy of their radiance and view depth (half float) for reflections on full quality;
+//   3. the ground (streets, parks, water) into the same target, reflecting the copy;
 //   4. aerial perspective: each pixel's light dimmed and veiled by the air between it and the lens;
 //   5. temporal antialiasing (jittered projection, reprojection from depth, variance clipping);
 //   6. bloom (a mip chain, 13-tap down, tent up);
-//   7. exposure, colour grade, AgX tone curve, sRGB, to the screen.
+//   7. exposure, colour grade, tone curve, sRGB, to the screen;
+//   8. nearby precipitation, free of temporal trails.
 //
 // The scene is static apart from the camera, so the reprojection needs only depth and last frame's
 // matrices. Each pass is a full-screen triangle pair with its own ShaderMaterial.
@@ -40,7 +41,7 @@ const COPY_FRAG = /* glsl */ `
   varying vec2 vUv;
   void main() {
     float d = texture(tDepth, vUv).r;
-    gl_FragColor = vec4(texture(tColor, vUv).rgb, d >= 1.0 ? 1e7 : -viewPos(vUv).z);
+    gl_FragColor = vec4(texture(tColor, vUv).rgb, d >= 1.0 ? 65000.0 : min(65000.0, -viewPos(vUv).z));
   }
 `
 
@@ -200,10 +201,10 @@ const TAA_FRAG = /* glsl */ `
   vec3 toYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
   vec3 fromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
   // A tone-mapped space for the blend, so a bright pixel does not dominate (Karis 2014).
-  vec3 tm(vec3 c) { return c / (1.0 + max(max(c.r, c.g), c.b)); }
+  vec3 tm(vec3 c) { return c / (8.0 + max(max(c.r, c.g), c.b)); }
   vec3 itm(vec3 c) {
     c = clamp(c, 0.0, 0.995);
-    return c / (1.0 - max(max(c.r, c.g), c.b));
+    return 8.0 * c / (1.0 - max(max(c.r, c.g), c.b));
   }
 
   // Catmull-Rom history read in nine bilinear taps.
@@ -368,9 +369,10 @@ const HALTON = (i, b) => {
 }
 
 export class Pipeline {
-  constructor(renderer, atmosphere, { taa = true, bloom = true } = {}) {
+  constructor(renderer, atmosphere, { taa = true, bloom = true, ssr = true } = {}) {
     this.renderer = renderer
     this.atmosphere = atmosphere
+    this.ssr = ssr
     this.taa = taa
     this.bloomOn = bloom
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -423,8 +425,6 @@ export class Pipeline {
     this.size = new THREE.Vector2(-1, -1)
     this.frame = 0
     this.prevViewProj = new THREE.Matrix4()
-    this.viewProj = new THREE.Matrix4()
-    this.invViewProj = new THREE.Matrix4()
     this.unjittered = new THREE.Matrix4()
     this.reset = true
   }
@@ -439,7 +439,7 @@ export class Pipeline {
     this.size.set(w, h)
     const depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType)
     this.sceneRT = this.target(w, h, { depthBuffer: true, depthTexture, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
-    this.buildRT = this.target(w, h, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
+    this.buildRT = this.ssr ? this.target(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null
     this.apRT = this.target(w, h)
     this.hist = [this.target(w, h), this.target(w, h)]
     this.downs = []
@@ -476,16 +476,13 @@ export class Pipeline {
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
   }
 
-  // `parts`: { buildings: [objects], ground: [objects], late: [objects drawn with the ground] };
+  // `parts`: { buildings: [objects], ground: [objects], late: [near-camera precipitation] };
   // `look`: { exposure, meter, key, exposureMax, balance, saturation, contrast, lift, bloom, sunE, sunDir,
   // aerial, sky (a texture for the background) }.
   render(scene, camera, parts, look) {
     const r = this.renderer
     const autoClear = r.autoClear
     r.autoClear = false
-    camera.updateMatrixWorld()
-    this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    this.invViewProj.copy(this.viewProj).invert()
     const show = (list, v) => list.forEach((o) => (o.visible = v))
 
     // 1. Buildings.
@@ -496,23 +493,24 @@ export class Pipeline {
     r.clear(true, true, true)
     r.render(scene, camera)
     // 2. Their radiance and depth, for the ground's reflections.
-    this.copy.uniforms.tColor.value = this.sceneRT.texture
-    this.copy.uniforms.tDepth.value = this.sceneRT.depthTexture
-    this.copy.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse)
-    this.pass(this.copy, this.buildRT)
-    realUniforms.tBuild.value = this.buildRT.texture
+    if (this.ssr) {
+      this.copy.uniforms.tColor.value = this.sceneRT.texture
+      this.copy.uniforms.tDepth.value = this.sceneRT.depthTexture
+      this.copy.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse)
+      this.pass(this.copy, this.buildRT)
+      realUniforms.tBuild.value = this.buildRT.texture
+    }
     realUniforms.uFrame.value = this.frame % 64
-    // 3. The ground and the rain.
+    // 3. The ground.
     show(parts.buildings, false)
     show(parts.ground, true)
-    show(parts.late, true)
     scene.background = null
     r.setRenderTarget(this.sceneRT)
     r.render(scene, camera)
     show(parts.buildings, true)
 
     // 4. Aerial perspective.
-    this.atmosphere.volume(camera, this.unjitteredInverse(), look.sunDir, look.origin, look.apScale)
+    this.atmosphere.volume(camera, this.unjitteredInverse(), look)
     const ap = this.ap.uniforms
     ap.tColor.value = this.sceneRT.texture
     ap.tDepth.value = this.sceneRT.depthTexture
@@ -540,7 +538,8 @@ export class Pipeline {
       t.tColor.value = this.apRT.texture
       t.tHistory.value = prev.texture
       t.tDepth.value = this.sceneRT.depthTexture
-      t.uInvViewProj.value.copy(this.invViewProj)
+      // History is on the output grid. Reproject pixel centres without the current subpixel offset.
+      t.uInvViewProj.value.copy(this.unjitteredInverse())
       t.uPrevViewProj.value.copy(this.prevViewProj)
       t.uRes.value.copy(this.size)
       t.uReset.value = this.reset ? 1 : 0
@@ -589,6 +588,16 @@ export class Pipeline {
     f.uContrast.value = look.contrast
     f.uLift.value.setScalar(look.lift)
     this.pass(this.final, null)
+    // Fast particles have no scene motion vectors. Composite them over the
+    // resolved image so the temporal filter cannot erase them or leave trails.
+    if (look.precipitation) {
+      show(parts.buildings, false)
+      show(parts.ground, false)
+      show(parts.late, true)
+      r.render(scene, camera)
+      show(parts.buildings, true)
+      show(parts.ground, true)
+    }
     r.autoClear = autoClear
     this.frame++
   }
@@ -600,6 +609,7 @@ export class Pipeline {
   dispose(all = true) {
     for (const t of [this.sceneRT, this.buildRT, this.apRT, ...(this.hist ?? []), ...(this.downs ?? []), ...(this.ups ?? [])]) t?.dispose()
     this.sceneRT?.depthTexture?.dispose()
+    if (all) this.quad.geometry.dispose()
     if (all) for (const m of [this.copy, this.ap, this.taaMat, this.down, this.up, this.final]) m.dispose()
   }
 }

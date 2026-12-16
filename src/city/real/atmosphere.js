@@ -329,11 +329,6 @@ const SKY_FRAG = /* glsl */ `
 // transmittance). Slice k of N lies at depth k / (N - 1) of AP_RANGE.
 export const AP_SIZE = 32
 export const AP_RANGE = 40 // km
-// The site's camera stands 17 km off with a long lens; every reference photograph (docs/reference.md) was
-// taken from 3 to 8 km. The aerial perspective counts the air over the last AP_SCALE of each ray (about 4 km here), the
-// part nearest the city, as if the camera stood where the photographers did. Unreal's Sky Atmosphere has
-// the same control ("Aerial Perspective View Distance Scale").
-export const AP_SCALE = 0.25
 const AP_FRAG = /* glsl */ `
   ${ATMOSPHERE_GLSL}
   uniform vec3 uSunDir;
@@ -341,17 +336,30 @@ const AP_FRAG = /* glsl */ `
   uniform mat4 uInvViewProj; // the camera's, unjittered
   uniform float uSlice;
   uniform float uWhich; // 0 in-scattering, 1 transmittance
-  uniform float uScale; // the share of each ray's air that counts (AP_SCALE)
+  uniform vec2 uAir;
+  uniform float uDistance;
+  uniform float uFog;
+  uniform float uRain;
+  uniform vec3 uGlow;
   varying vec2 vUv;
   void main() {
     vec4 far = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     vec4 near = uInvViewProj * vec4(vUv * 2.0 - 1.0, -1.0, 1.0);
     vec3 d = normalize(far.xyz / far.w - near.xyz / near.w);
     float depth = uSlice / ${AP_SIZE - 1}.0 * ${AP_RANGE}.0;
-    // Only the last uScale of the way: the air a camera standing that much nearer would look through.
-    vec3 o = vec3(uCamKm.x, uBottom + uCamKm.y, uCamKm.z) + d * depth * (1.0 - uScale);
+    // A long lens compresses distance. Keep the last part of each ray, counting more
+    // of it behind the subject. Shorten that virtual path again in very dense fog.
+    float farField = smoothstep(0.77, 1.58, depth / uDistance);
+    float scale = mix(uAir.x, uAir.y, farField);
+    scale *= mix(1.0, 0.22, uFog * smoothstep(0.6, 4.0, uMieExt.x));
+    // Soft vertical bands of denser air within showers, fixed to the city in kilometres.
+    vec2 column = (uCamKm + d * uDistance).xz;
+    float curtain = sin(dot(column, vec2(3.2, 1.3)) + 1.2 * sin(column.x * 2.0));
+    scale *= 1.0 + 0.27 * curtain * uRain;
+    vec3 o = vec3(uCamKm.x, uBottom + uCamKm.y, uCamKm.z) + d * depth * (1.0 - scale);
     vec3 T = vec3(1.0);
-    vec3 L = depth > 0.0 ? integrate(o, d, depth * uScale, uSunDir, clamp(uSlice + 2.0, 2.0, 16.0), T) : vec3(0.0);
+    vec3 L = depth > 0.0 ? integrate(o, d, depth * scale, uSunDir, clamp(uSlice + 2.0, 2.0, 16.0), T) : vec3(0.0);
+    L += (1.0 - T) * uGlow;
     gl_FragColor = vec4(uWhich > 0.5 ? T : L, 1.0);
   }
 `
@@ -367,7 +375,7 @@ const halfTarget = (w, h, opts = {}) =>
   new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, ...opts })
 
 // The atmosphere's state and its passes. `update(look)` recomputes the tables and the sky when the sun or
-// the weather changes; `volume(camera)` recomputes the aerial-perspective volume (each frame).
+// the weather changes; `volume(camera)` recomputes the aerial-perspective volume when the viewpoint or lighting changes.
 export class Atmosphere {
   constructor(renderer, cloudsGlsl) {
     this.renderer = renderer
@@ -396,7 +404,7 @@ export class Atmosphere {
     const mat = (frag, extra = {}) => new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: frag, uniforms: { ...this.uniforms, ...extra }, depthTest: false, depthWrite: false })
     this.transmittanceQuad = quad(mat(TRANSMITTANCE_FRAG))
     this.multiQuad = quad(mat(MULTI_FRAG, { uGroundAlbedo: { value: new THREE.Vector3(0.1, 0.1, 0.1) } }))
-    this.apUniforms = { uSunDir: { value: new THREE.Vector3() }, uCamKm: { value: new THREE.Vector3() }, uInvViewProj: { value: new THREE.Matrix4() }, uSlice: { value: 0 }, uWhich: { value: 0 }, uScale: { value: AP_SCALE } }
+    this.apUniforms = { uSunDir: { value: new THREE.Vector3() }, uCamKm: { value: new THREE.Vector3() }, uInvViewProj: { value: new THREE.Matrix4() }, uSlice: { value: 0 }, uWhich: { value: 0 }, uAir: { value: new THREE.Vector2() }, uDistance: { value: 0 }, uFog: { value: 0 }, uRain: { value: 0 }, uGlow: { value: new THREE.Vector3() } }
     this.apQuad = quad(mat(AP_FRAG, this.apUniforms))
     const ap = () => {
       const t = new THREE.WebGL3DRenderTarget(AP_SIZE, AP_SIZE, AP_SIZE, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false })
@@ -483,6 +491,7 @@ export class Atmosphere {
   // The tables and the sky, for this look: `a` is { mie, sunDir, ground, nightGlow, cloudLit, cloudTh,
   // cloudShift, deck: { h km, sun, L } } (cloudShift in km).
   update(a) {
+    this.volumeKey = null
     const u = this.uniforms
     u.uMieScat.value.setScalar(a.mie.scat)
     u.uMieExt.value.setScalar(a.mie.ext)
@@ -499,6 +508,7 @@ export class Atmosphere {
     s.uSunDir.value.fromArray(a.sunDir)
     s.uGround.value.fromArray(a.ground)
     s.uNightGlow.value.fromArray(a.nightGlow)
+    this.apUniforms.uGlow.value.fromArray(a.nightGlow).multiplyScalar(1 / SUN_E)
     s.uCloudLit.value.fromArray(a.cloudLit)
     s.uCloudTh.value = a.cloudTh
     s.uCloudShift.value.fromArray(a.cloudShift)
@@ -517,14 +527,20 @@ export class Atmosphere {
     return this.env.texture
   }
 
-  // The aerial-perspective volumes for this camera (world metres; the city's ground at y = 0). `origin`:
-  // where the city stands on the studio floor (the camera's place on the planet is relative to it: Paris
-  // stands 80 km from New York, which would otherwise lift its camera half a kilometre up the curve of the
-  // Earth). `scale`: the share of each ray's air that counts (AP_SCALE for New York).
-  volume(camera, invViewProj, sunDir, origin = [0, 0, 0], scale = AP_SCALE) {
+  // Jitter does not affect this low-frequency field. Reuse all 64 layers until
+  // lighting changes or the slow orbit moves enough to change the view.
+  volume(camera, invViewProj, { origin, sunDir, distance, air, fog, rain }) {
+    const key = [camera.aspect, camera.fov, distance, fog, rain].join()
+    if (this.volumeKey === key && this.lastEye.distanceToSquared(camera.position) < 16) return
+    this.volumeKey = key
+    this.lastEye ??= new THREE.Vector3()
+    this.lastEye.copy(camera.position)
     const u = this.apUniforms
     u.uSunDir.value.fromArray(sunDir)
-    u.uScale.value = scale
+    u.uAir.value.fromArray(air)
+    u.uDistance.value = distance / 1000
+    u.uFog.value = fog
+    u.uRain.value = rain
     u.uCamKm.value.set(camera.position.x - origin[0], camera.position.y - origin[1], camera.position.z - origin[2]).multiplyScalar(0.001)
     u.uInvViewProj.value.copy(invViewProj)
     const r = this.renderer
@@ -541,6 +557,10 @@ export class Atmosphere {
 
   dispose() {
     for (const t of [this.transmittance, this.multi, this.apScatter, this.apTransmit, this.skyCube, this.irrTarget]) t.dispose()
+    for (const mesh of [this.transmittanceQuad, this.multiQuad, this.apQuad, this.irrQuad, ...this.skyScene.children]) {
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+    }
     this.env?.dispose()
     this.pmrem.dispose()
   }
