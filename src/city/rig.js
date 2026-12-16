@@ -9,7 +9,6 @@ import { PLINTH_DEPTH } from './Maquette.jsx'
 export const MOVE_S = 3.4 // a move between cities
 export const DRIFT = { bearing: 4.5, bearingS: 96, elevation: 0.5, elevationS: 61 }
 const LIGHT_DISTANCE = 30000
-const TALLEST = 620 // above every roof on the three models
 export const RAD = Math.PI / 180
 // Which night it is in a city: its local date twelve hours ago, as a day number (so one night is one number).
 export const DAY = Object.fromEntries(CITIES.map((c) => [c.id, new Intl.DateTimeFormat('en-CA', { timeZone: c.tz, year: 'numeric', month: '2-digit', day: '2-digit' })]))
@@ -76,7 +75,7 @@ export function fitShadow(light, city, dir) {
   const box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity }
   for (const u of [-city.halfLength, city.halfLength])
     for (const v of [-city.halfWidth, city.halfWidth])
-      for (const h of [-PLINTH_DEPTH, TALLEST]) {
+      for (const h of [-PLINTH_DEPTH, city.id === 'tokyo' ? 650 : 620]) {
         P.set(u * Math.sin(b) + v * Math.cos(b), h, -u * Math.cos(b) + v * Math.sin(b))
         const x = P.dot(X)
         const y = P.dot(Y)

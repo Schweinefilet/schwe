@@ -744,3 +744,26 @@ modelled waterfronts. New York and the plaster cameras retain their settings. Th
 composition trades the Shard for a clear line through Westminster and the Eye to the City.
 The Paris frame follows the Seine past the tower. The study includes the visual comparisons,
 measurement method and remaining approximations.
+
+## 2026-12-16 — Tokyo from Asakusa
+
+The [Tokyo study](docs/tokyo/rendering-research.md) compares Minato, Shinjuku and the Sumida.
+Choose the last for the separation of the bridges, amber glass and steel tower in both orientations.
+Use the mapped centre of each structure. Replace the three Skytree solids and the flame hall in
+both modes. Tokyo alone uses a 650 m shadow bound and 2.5 m roof levels. The night colours rotate
+by local evening and are illustrative. Keep the two weather batches and the same failure states
+for all four cities. Leave the early camera work and photographic references outside the site.
+Later the same day the first camera, low beside the bridges, was replaced by one 220 m up on the west
+bank: it shows the river, both bridges, the Asahi group and the city behind them, where the first was a
+third empty sky. Unmapped heights take their 1 km cell's median, as in the surroundings. The ward
+office's height sits on its annexe in the data, so both are modelled by hand. Lamps and traffic follow
+the mapped streets (cityLights.js) and are drawn twice, with the buildings for the river's reflections
+and after the ground. Tokyo's sky is its own branch; captures of the other cities are unchanged.
+
+## 2026-12-16 — PLATEAU's heights for Tokyo
+
+User's decision: allow Japan's open PLATEAU data for Tokyo. It supplies heights only; footprints,
+streets and water stay OpenStreetMap's via Overture, so the model and its surroundings keep one
+geometry. Buildings at a median fell from 71.5% to 6.9%. Use the extruded roof level, not
+`measured_height`, which is the peak of a whole complex. The near bank's real blocks hid the river
+from the portrait camera, so it rose from 190 m to 280 m. Credit it on screen while Tokyo is selected.

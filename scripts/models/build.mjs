@@ -8,13 +8,14 @@
 //                                     g = a per-building random number (the night windows' seed),
 //                                     b = what it does after dark (1 windows, 0.5 floodlit, 0 neither).
 //   public/models/<city>-ground.png   the plinth's top, one texel per two grid cells each way: r = ambient
-//                                     occlusion on the ground, g = water.
+//                                     occlusion on the ground, g = water, b = the avenues (Tokyo): the
+//                                     distance to the kerb, 16 m to the full range, half on the kerb.
 //
 // The model's frame: metres, x east, y up, z south, about the city's centre in src/content/models.json.
 // The plinth is that file's rectangle (halfLength along axisBearing, halfWidth across); a building is on
 // it when its outline's centre is.
 //
-// Heights: the mapped height, else mapped floors x FLOOR_M, else the median of the city's known heights
+// Heights: the mapped height, else (Tokyo) PLATEAU's survey (plateau.py), else mapped floors x FLOOR_M, else the median of the city's known heights
 // (a model needs some height for a building nobody has measured; the README of the data says which).
 // OpenStreetMap's Simple 3D Buildings rule: an outline with parts is drawn by its parts alone.
 //
@@ -230,9 +231,29 @@ for (let i = 0; i < field.length; i++) field[i] = water[i] ? -WATER_DROP : 0
 // ---------------------------------------------------------------------------------------------------
 // Buildings: which to draw, how tall
 
-const heightOf = (b) => b.height ?? (b.num_floors ? b.num_floors * FLOOR_M + (b.roof_height ?? 0) : null)
+// Tokyo's surveyed heights (plateau.py), for the buildings the map has none for: {id: metres}.
+const survey = CITY === 'tokyo' ? await load('plateau') : {}
+const heightOf = (b) => b.height ?? survey[b.id] ?? (b.num_floors ? b.num_floors * FLOOR_M + (b.roof_height ?? 0) : null)
 const known = rawBuildings.map(heightOf).filter((h) => h > 0).sort((a, b) => a - b)
 const MEDIAN = known[known.length >> 1]
+// Tokyo takes the finer grain context.mjs already uses: the median of the mapped heights in the building's
+// own 1 km cell (25 or more of them), else the city's. The model and its surroundings then agree at the edge.
+const firstXZ = (g) => {
+  let c = g.coordinates
+  while (Array.isArray(c[0])) c = c[0]
+  return [(c[0] - LON0) * M_LON, -(c[1] - LAT0) * M_LAT]
+}
+const cellOf = (b) => firstXZ(b.geometry).map((v) => Math.floor(v / 1000)).join()
+const cellKnown = new Map()
+if (CITY === 'tokyo')
+  for (const b of rawBuildings) {
+    const h = heightOf(b)
+    if (!(h > 0)) continue
+    const k = cellOf(b)
+    if (!cellKnown.has(k)) cellKnown.set(k, [])
+    cellKnown.get(k).push(h)
+  }
+const cellMedian = new Map([...cellKnown].filter(([, v]) => v.length >= 25).map(([k, v]) => [k, v.sort((a, b) => a - b)[v.length >> 1]]))
 
 function hash01(str) {
   let h = 2166136261
@@ -251,21 +272,31 @@ const litOf = (b) => {
 }
 
 const solids = []
-let assumed = 0
+let assumed = 0, local = 0, mapped = 0, surveyed = 0, floors = 0, inWater = 0
 for (const b of rawBuildings) {
   if (b.kind === 'building' && b.has_parts) continue
   let top = heightOf(b)
   if (!(top > 0)) {
     // A part without a height takes nothing from us: only whole buildings get the median.
     if (b.kind === 'building_part') continue
-    top = MEDIAN
-    assumed++
+    top = cellMedian.get(cellOf(b)) ?? MEDIAN
   }
   const base = Math.max(0, b.min_height ?? (b.min_floor ? b.min_floor * FLOOR_M : 0))
   if (top - base < 0.3) continue
   for (const poly of polygonsOf(b.geometry)) {
     const rings = prepare(poly)
     if (!rings || !onPlinth(centroid(rings[0]))) continue
+    if (CITY === 'tokyo') {
+      const [u, v] = centroid(rings[0])
+      if (water[Math.floor(gy(v)) * GW + Math.floor(gx(u))]) {
+        inWater++
+        continue
+      }
+    }
+    if (!(heightOf(b) > 0)) cellMedian.has(cellOf(b)) ? local++ : assumed++
+    else if (b.height != null) mapped++
+    else if (survey[b.id]) surveyed++
+    else floors++
     solids.push({
       rings,
       base,
@@ -590,6 +621,36 @@ const openAo = (x, y) => {
     }
   return n ? sum / n : 0.35
 }
+// Tokyo's avenues, from their mapped centre lines (fetch.py). Widths by class: the extract has none.
+const road = new Uint8Array(aw * ah)
+if (CITY === 'tokyo') {
+  const HALF = { trunk: 13, primary: 12, secondary: 10, tertiary: 6 }
+  const T = CELL * AO_STEP
+  for (const s of await load('streets')) {
+    const half = HALF[s.class]
+    if (!half) continue
+    const line = s.geometry.coordinates.map(toUV)
+    for (let i = 1; i < line.length; i++) {
+      const [au, av] = line[i - 1]
+      const du = line[i][0] - au
+      const dv = line[i][1] - av
+      const l2 = du * du + dv * dv || 1e-9
+      const reach = half + 8
+      const x0 = Math.max(0, Math.floor((Math.min(au, au + du) - reach + L) / T))
+      const x1 = Math.min(aw - 1, Math.ceil((Math.max(au, au + du) + reach + L) / T))
+      const y0 = Math.max(0, Math.floor((Math.min(av, av + dv) - reach + W) / T))
+      const y1 = Math.min(ah - 1, Math.ceil((Math.max(av, av + dv) + reach + W) / T))
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) {
+          const u = (x + 0.5) * T - L - au
+          const v = (y + 0.5) * T - W - av
+          const t = Math.min(1, Math.max(0, (u * du + v * dv) / l2))
+          const d = Math.hypot(u - t * du, v - t * dv)
+          road[y * aw + x] = Math.max(road[y * aw + x], Math.round(255 * Math.min(1, Math.max(0, 0.5 + (half - d) / 16))))
+        }
+    }
+  }
+}
 const png = Buffer.alloc(ah * (1 + aw * 3))
 for (let y = 0; y < ah; y++) {
   const row = y * (1 + aw * 3)
@@ -608,7 +669,7 @@ for (let y = 0; y < ah; y++) {
     const o = row + 1 + x * 3
     png[o] = Math.round((a < 0 ? openAo(x, y) : a) * 255)
     png[o + 1] = Math.round((wet / cells) * 255)
-    png[o + 2] = 0
+    png[o + 2] = road[y * aw + x]
   }
 }
 
@@ -661,6 +722,6 @@ await writeFile(new URL(`${CITY}-ground.png`, outDir), groundPng)
 
 const mb = (n) => `${(n / 1048576).toFixed(2)} MB`
 console.log(
-  `${CITY}: ${solids.length} solids (${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
+  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} surveyed (PLATEAU), ` : ''}${floors} from floors, ${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
     `${vcount} vertices, ${idx.length / 3} triangles (${buildingTris} buildings); glb ${mb(glb.length)}, ground ${aw}x${ah} ${mb(groundPng.length)}`
 )

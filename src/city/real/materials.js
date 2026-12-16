@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { NIGHTS, cityClock, patch, plasterUniforms } from '../plaster.js'
 import { CLOUDS_GLSL } from './clouds.js'
+import { TOKYO } from './tokyo.js'
 import { LONDON_FACADE, LONDON_GLOW, LONDON_GROUND, LONDON_SELECT } from './london.js'
 import { NEW_YORK_GROUND, PARIS_FACADE, PARIS_GROUND } from './paris.js'
 
@@ -81,6 +82,7 @@ const FACADE = /* glsl */ `
   ${REAL_COMMON}
 
   uniform sampler2D uHeights;
+  uniform float uRoofScale;
   // Trace the reflected direction through a low-resolution roof field. Only the
   // sky occlusion is inferred here, never a second rendering of the city.
   float skyline(vec3 p, vec3 dir) {
@@ -89,7 +91,7 @@ const FACADE = /* glsl */ `
     for (int i = 0; i < 9; i++) {
       vec3 q = p + dir * dist;
       if (max(abs(q.x), abs(q.z)) >= 4096.0) break;
-      float h = 510.0 * textureLod(uHeights, q.xz / 8192.0 + 0.5, 0.0).r;
+      float h = uRoofScale * textureLod(uHeights, q.xz / 8192.0 + 0.5, 0.0).r;
       mask = max(mask, smoothstep(q.y - 6.0, q.y + 12.0, h));
       dist *= 1.48;
     }
@@ -217,6 +219,7 @@ const PARIS_SELECT = /* glsl */ `
 // fragment picks its material, what follows the night's light, its ground palette, and the surroundings'
 // relief march (the slab's height and its steps: the lower the view, the longer the slant through the slab).
 const CITY_GLSL = {
+  tokyo: TOKYO,
   'new-york': { facade: '', select: NEW_YORK_SELECT, afterNight: '', ground: NEW_YORK_GROUND, relief: ['40.0', 20] },
   paris: { facade: PARIS_FACADE, select: PARIS_SELECT, afterNight: PARIS_GLOW, ground: PARIS_GROUND, relief: ['30.0', 36] },
   london: { facade: LONDON_FACADE, select: LONDON_SELECT, afterNight: LONDON_GLOW, ground: LONDON_GROUND, relief: ['30.0', 36] },
@@ -235,7 +238,7 @@ const facadeApply = (city) => /* glsl */ `
     vec2 dir = vec2(cos(a), sin(a));
     float across = mod(dot(pc.xz, vec2(-dir.y, dir.x)) - vKind.z * 64.0 + 32.0, 64.0) - 32.0;
     float road = 1.0 - smoothstep(6.5, 8.0, abs(across));
-    vec3 cars = kitTraffic(dot(pc.xz, dir), across, dir, 2.0, ${city === 'paris' ? '1.0' : '0.0'}, vModel.xz);
+    vec3 cars = ${city === 'tokyo' ? 'vec3(0.0)' : `kitTraffic(dot(pc.xz, dir), across, dir, 2.0, ${city === 'paris' ? '1.0' : '0.0'}, vModel.xz)`};
     fm.albedo = mix(fm.albedo, vec3(0.069, 0.07, 0.075) + 0.2 * cars, road);
   }`}
   // Large structural bays survive even when individual panes are subpixel.
@@ -243,7 +246,7 @@ const facadeApply = (city) => /* glsl */ `
   float along = dot(pc.xz, axis);
   float pitch = mix(6.0, 10.0, fract(vBake.y * 13.7));
   float footprint = max(0.001, dot(fwidth(pc.xz), abs(axis)));
-  float floorH = ${city === 'paris' ? '3.0' : '3.65'};
+  float floorH = ${city === 'paris' ? '3.0' : city === 'tokyo' ? '3.2' : '3.65'};
   float floorPx = fwidth(pc.y) / floorH;
   float level = pc.y / floorH;
   float sill = pulse(level + 0.04, floorPx, 0.23);
@@ -317,7 +320,7 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
   const night = NIGHTS[city]
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, flatShading: true })
   if (plain) m.defines = { [night.plain]: '' }
-  m.userData.uniforms = { uHeights: { value: null }, uOrigin: { value: new THREE.Vector3(...origin) }, ...cityClock[city], ...realUniforms }
+  m.userData.uniforms = { uRoofScale: { value: city === 'tokyo' ? 637.5 : 510 }, uHeights: { value: null }, uOrigin: { value: new THREE.Vector3(...origin) }, ...cityClock[city], ...realUniforms }
   m.userData.beginVertex = /* glsl */ `
     vBake = bake.rgb;
     // Derivatives of positions 80 km from the origin lose facade-scale detail.
@@ -597,7 +600,7 @@ const groundApply = (city) => /* glsl */ `
   }`}
   landC = mix(landC, vec3(0.62, 0.66, 0.71), 0.55 * uSnow);
   vec3 waterC = WATER_BODY * mix(0.78, 1.12, vnoise(vWorld.xz / 170.0));
-  ${city === 'new-york' ? '' : `
+  ${city !== 'london' && city !== 'paris' ? '' : `
   if (water>0.1) {
     // Diverging ripples downstream of the mid-channel launch.
     vec2 boat = vModel.xz-${city==='london'?'vec2(-1472.0,980.0)':'vec2(-2221.0,115.0)'};
@@ -645,7 +648,7 @@ const groundApply = (city) => /* glsl */ `
     vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
     totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
   }
-  ${city === 'new-york' ? '' : `
+  ${city === 'tokyo' ? TOKYO.reflection : city === 'new-york' ? '' : `
   // The silhouette of each illuminated span breaks into individual streaks.
   // Use the bridge axis in local space, including when SSR is disabled.
   if (water>0.1 && uNight>0.004) {
@@ -693,7 +696,7 @@ const groundApply = (city) => /* glsl */ `
 `
 
 // Inside the lights: the screen-space reflection replaces the sky's where it finds something.
-const GROUND_SSR = /* glsl */ `
+const groundSsr = (city) => /* glsl */ `
   #include <lights_fragment_maps>
   if (uSsr > 0.5 && (waterF > 0.01 || ssrRough < 0.5)) {
     vec3 Pv = -vViewPosition;
@@ -712,6 +715,7 @@ const GROUND_SSR = /* glsl */ `
       radiance += nearMirror.rgb * nearMirror.a * uNight * 1.5;
     }
   }
+  ${city === 'tokyo' ? '// Without the traced banks the river would mirror open sky all the way across.\n  else if (waterF > 0.01) radiance *= mix(1.0, 0.58, waterF);' : ''}
 `
 
 export function realGroundMaterial(ground, cover, context, { id, halfLength, halfWidth, offset = [0, 0, 0] }) {
@@ -747,7 +751,7 @@ export function realGroundMaterial(ground, cover, context, { id, halfLength, hal
       }
     `,
     edit: (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', GROUND_SSR)
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', groundSsr(id))
     },
   })
 }

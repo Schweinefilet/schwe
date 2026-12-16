@@ -151,7 +151,7 @@ export default function Stage({ cityId, real = false, weather, lite = false, sti
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
   }, [preferred])
-  // The selected city first; the other two once it is up, so the first picture is not kept waiting.
+  // The selected city first; the others once it is up, so the first picture is not kept waiting.
   const [mounted, setMounted] = useState([cityId])
   const ready = useCallback(
     (id) => {

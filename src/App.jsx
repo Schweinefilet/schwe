@@ -21,10 +21,10 @@ const FAKE = {
 const params = new URLSearchParams(location.search)
 const fake = import.meta.env.DEV ? FAKE[params.get('wx')] : null
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
-// The three cities are drawn as photographs (src/city/real/); ?real=0 keeps them plaster models in the
+// The cities are drawn as photographs (src/city/real/); ?real=0 keeps them plaster models in the
 // studio.
 const REAL = params.get('real') !== '0'
-const isReal = (id) => REAL && (id === 'new-york' || id === 'paris' || id === 'london')
+const isReal = (id) => REAL && Boolean(cityById(id))
 
 // The city in the address (#london) or the first.
 const fromHash = () => cityById(location.hash.slice(1))?.id ?? cityById(params.get('city'))?.id ?? CITIES[0].id

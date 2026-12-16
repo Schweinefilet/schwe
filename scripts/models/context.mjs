@@ -10,13 +10,14 @@
 //                                      angle (radians from x toward z), height
 //   public/models/<city>-context.json  the box's extent and the counts
 //
-// Heights: mapped height, else floors x 3.2 m, else the median of the known heights in its 1 km cell, else
+// Heights: mapped height, else (Tokyo) PLATEAU's survey (plateau.py), else floors x 3.2 m, else the median of the known heights in its 1 km cell, else
 // the box's; the script prints how many took each (CLAUDE.md). Buildings on the plinth are left out: the model has them.
 //
 //   node scripts/models/context.mjs --city new-york
 
 import { readFile, writeFile } from 'node:fs/promises'
 import zlib from 'node:zlib'
+import { tokyoStreets } from './streets.mjs'
 
 const arg = (name, fallback = null) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -41,7 +42,7 @@ const onPlinth = ([x, z], margin = 12) => {
   return Math.abs(u) <= spec.halfLength - margin && Math.abs(v) <= spec.halfWidth - margin
 }
 
-const BOX = { 'new-york': [-74.13, 40.62, -73.84, 40.87], paris: [2.17, 48.8, 2.53, 48.95], london: [-0.28, 51.46, 0.13, 51.61] }[CITY]
+const BOX = { 'new-york': [-74.13, 40.62, -73.84, 40.87], paris: [2.17, 48.8, 2.53, 48.95], tokyo: [139.73, 35.63, 140.005, 35.80], london: [-0.28, 51.46, 0.13, 51.61] }[CITY]
 const [x0, z1] = toXZ([BOX[0], BOX[1]])
 const [x1, z0] = toXZ([BOX[2], BOX[3]])
 const N = 4096
@@ -93,6 +94,9 @@ for (const g of await load('green')) for (const poly of geoPolygons(g.geometry))
 
 // Buildings.
 const raw = await load('buildings')
+// Tokyo's surveyed heights (plateau.py), for the buildings the map has none for.
+let surveyed = 0
+if (CITY === 'tokyo') (await load('plateau')).forEach((h, i) => h && raw[i][0] == null && ((raw[i][0] = h), surveyed++))
 const known = raw.map(([h, f]) => h ?? (f ? f * 3.2 : null)).filter((h) => h != null && h > 0).sort((a, b) => a - b)
 const median = known[Math.floor(known.length / 2)]
 // A building with no mapped height takes the median of the known heights round it (the 1 km cell it stands
@@ -235,6 +239,7 @@ const pngBuf = encodePng(png, N, N)
 await writeFile(out('context.png'), pngBuf)
 const bin = new Float32Array(towers.flat())
 await writeFile(out('context.bin'), Buffer.from(bin.buffer))
-const meta = { box: { x0, x1, z0, z1 }, towers: towers.length, buildings: raw.length, onModel, medianHeight: median, tookMedian: medianCount, tookLocalMedian: localCount }
-await writeFile(out('context.json'), JSON.stringify(meta, null, 1))
-console.log(`${CITY}: context ${N}x${N} (${((x1 - x0) / N).toFixed(1)} x ${((z1 - z0) / N).toFixed(1)} m a texel), ${(pngBuf.length / 1e6).toFixed(1)} MB; ${raw.length} buildings, ${onModel} on the plinth left out, ${localCount} without a mapped height took their 1 km cell's median and ${medianCount} the box's, ${median.toFixed(1)} m; ${towers.length} boxes of 30 m and more (${(bin.byteLength / 1e3).toFixed(0)} kB); ${((waterTexels / (N * N)) * 100).toFixed(0)}% water`)
+const meta = { box: { x0, x1, z0, z1 }, towers: towers.length, buildings: raw.length, onModel, medianHeight: median, tookMedian: medianCount, tookLocalMedian: localCount, ...(surveyed && { surveyed }) }
+if (CITY === 'tokyo') meta.streets = await tokyoStreets()
+await writeFile(out('context.json'), JSON.stringify(meta, null, CITY === 'tokyo' ? 0 : 1))
+console.log(`${CITY}: context ${N}x${N} (${((x1 - x0) / N).toFixed(1)} x ${((z1 - z0) / N).toFixed(1)} m a texel), ${(pngBuf.length / 1e6).toFixed(1)} MB; ${raw.length} buildings, ${onModel} on the plinth left out, ${surveyed ? `${surveyed} heights surveyed (PLATEAU), ` : ''}${localCount} without a mapped height took their 1 km cell's median and ${medianCount} the box's, ${median.toFixed(1)} m; ${towers.length} boxes of 30 m and more (${(bin.byteLength / 1e3).toFixed(0)} kB); ${((waterTexels / (N * N)) * 100).toFixed(0)}% water`)

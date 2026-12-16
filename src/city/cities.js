@@ -1,6 +1,6 @@
 import MODELS from '../content/models.json'
 
-// The three maquettes. Each sits on its own stretch of the studio floor, SPACING metres from the next, so
+// The maquettes. Each sits on its own stretch of the studio floor, SPACING metres from the next, so
 // a move between two crosses bare floor (which is when the shadow map changes hands).
 //
 // A view: the point looked at (metres east, up, north of the model's centre), the compass bearing the
@@ -25,6 +25,11 @@ const VIEWS = {
     tz: 'Europe/Paris',
     wide: { at: [-1000, 150, -100], bearing: 78, elevation: 7.5, distance: 9000, fov: 7 },
     tall: { at: [-1300, 150, -100], bearing: 80, elevation: 14, distance: 10500, fov: 14 },
+  },
+  tokyo: {
+    tz: 'Asia/Tokyo',
+    wide: { at: [100, 130, 0], bearing: 65, elevation: 12, distance: 9500, fov: 8.2 },
+    tall: { at: [330, 155, 0], bearing: 72, elevation: 18, distance: 9300, fov: 12 },
   },
 }
 

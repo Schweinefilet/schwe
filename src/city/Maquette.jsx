@@ -5,6 +5,10 @@ import * as THREE from 'three'
 import { buildingMaterial, floorMaterial, plasterUniforms, plinthMaterial } from './plaster.js'
 import { buildingTops as newYorkTops } from './newYork.js'
 import { londonTops } from './london.js'
+import { cityGeometry, workshop } from './real/architecture.js'
+import { skytree } from './real/skytree.js'
+import { asahi } from './real/sumida.js'
+import { tokyoTops } from './tokyo.js'
 import { parisTops } from './paris.js'
 import { obstructionLights, splitByFlags } from './solids.js'
 
@@ -14,7 +18,7 @@ import { obstructionLights, splitByFlags } from './solids.js'
 export const PLINTH_DEPTH = 130 // the slab's thickness in the model's metres: about 3 cm at 1:5000
 
 // What each city's night needs to know about its buildings (solids.js), worked out once at load.
-const TOPS = { 'new-york': newYorkTops, london: londonTops, paris: parisTops }
+const TOPS = { 'new-york': newYorkTops, london: londonTops, paris: parisTops, tokyo: tokyoTops }
 
 // The file's one mesh, kept under its own node: its positions are quantized, and the node's transform
 // is what turns them back into metres. Its attributes are set up once (the photoreal New York shares it).
@@ -52,15 +56,40 @@ export default function Maquette({ city, onReady }) {
 
   const { model, lights } = useMemo(() => {
     const buildings = buildingMaterial(city.id, city.offset)
-    const o = prepareModel(scene, city)
+    const src = prepareModel(scene, city)
+    const tokyo = city.id === 'tokyo'
+    const o = tokyo ? src.clone() : src
     const lights = obstructionLights(o.geometry.userData.peaks, plasterUniforms)
+    let group
+    if (tokyo) {
+      group = new THREE.Group()
+      o.geometry = cityGeometry(src, city, map.image)
+      group.add(o)
+      const kit = workshop({ tokyo, landmark: true, plaster: true })
+      skytree(kit)
+      kit.build(group)
+      const bank = workshop({ tokyo, plaster: true })
+      asahi(bank)
+      bank.build(group)
+    }
     // The mesh is two groups (splitByFlags): the plain city, then the solids with the rarer lights.
     o.material = [buildingMaterial(city.id, city.offset, { plain: true }), buildings]
     o.castShadow = o.receiveShadow = true
     o.frustumCulled = false
     mesh.current = o
-    return { model: scene, lights }
-  }, [scene, city])
+    return { model: group ?? scene, lights }
+  }, [scene, city, map])
+
+  useEffect(() => () => {
+    if (city.id !== 'tokyo') return
+    for (const part of model.children) {
+      if (part.isInstancedMesh) part.dispose()
+      part.geometry.dispose()
+      for (const material of [part.material].flat()) material.dispose()
+    }
+    lights.material.dispose()
+    lights.geometry.dispose()
+  }, [city, model, lights])
 
   const { plinth, floor, radius } = useMemo(() => {
     map.flipY = false
