@@ -78,7 +78,7 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
       </nav>
 
       {/* On a phone the names alone: the line has to clear the cities under it. */}
-      <p className="credit" inert={open}>
+      <p className={selected === 'tokyo' ? 'credit credit--tokyo' : 'credit'} inert={open}>
         ©{' '}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           OpenStreetMap
@@ -86,7 +86,15 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
         <span className="credit__more"> contributors</span>,{' '}
         <a href="https://overturemaps.org" target="_blank" rel="noreferrer">
           Overture Maps
-        </a>{' '}
+        </a>
+        {selected === 'tokyo' && (
+          <>
+            ,{' '}
+            <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noreferrer" title="Building heights: 3D都市モデル（Project PLATEAU）（国土交通省）を加工して作成">
+              PLATEAU
+            </a>
+          </>
+        )}{' '}
         ·{' '}
         <a href="https://open-meteo.com" target="_blank" rel="noreferrer">
           Open-Meteo

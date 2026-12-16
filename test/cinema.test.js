@@ -13,6 +13,7 @@ test('the landmark stays in frame between portrait and landscape, including drif
     'new-york': [-1661, 418, 2133],
     london: [-1295, 72, 515],
     paris: [-1867.6, 276, 81.5],
+    tokyo: [698, 634, -5],
   }
   for (const [id, point] of Object.entries(landmarks)) {
     assert.deepEqual(framing(id, 0.55).at, FRAMES[id].tall.at)

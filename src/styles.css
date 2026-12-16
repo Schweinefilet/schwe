@@ -960,7 +960,7 @@ button {
   pointer-events: auto;
 }
 
-.credit a { color: inherit; text-underline-offset: 3px; }
+.credit a { color: inherit; text-underline-offset: 3px; white-space: nowrap; }
 .credit a:hover { color: var(--ui-white); }
 
 .cities {
@@ -1098,7 +1098,8 @@ button {
 
 @media (max-width: 375px) {
   .credit { top: calc(14px + env(safe-area-inset-top)); line-height: 1.35; }
-  .cities { top: calc(62px + env(safe-area-inset-top)); }
+  .cities__item { min-width: 44px; padding-inline: 0.25rem; }
+  .cities { gap: 0.45rem; top: calc(62px + env(safe-area-inset-top)); }
   .wx-more { padding: 0 0.7rem; }
   .wx-more svg { display: none; }
   .wx-corner { max-width: calc(100vw - 126px); gap: 0.45rem; }
@@ -1109,6 +1110,28 @@ button {
   .city-type { --top-shade: 38%; --bottom-shade: 38%; --base: 14px; }
   .wx-panel { top: 60px; bottom: 66px; }
   .wx-close { bottom: 12px; }
+}
+
+/* Leave the skyline clear between the two corners on short screens. */
+@media (max-height: 675px) and (max-width: 930px) {
+  .cities { top: calc(49px + env(safe-area-inset-top)); }
+  .credit { top: calc(12px + env(safe-area-inset-top)); }
+  .wordmark { top: calc(8px + env(safe-area-inset-top)); }
+}
+
+@media (max-height: 675px) and (min-width: 540px) and (max-width: 930px) {
+  .cities { top: calc(58px + env(safe-area-inset-top)); left: var(--left); transform: none; gap: 0.55rem; }
+  .cities__item { padding-inline: 0.25rem; }
+  .credit__more { display: none; }
+}
+
+/* Two lines of credit on short, wide screens: Skytree's tip stands just left of them. */
+@media (max-height: 760px) and (min-width: 540px) and (max-width: 1250px) {
+  .credit--tokyo .credit__more { display: none; }
+  .credit--tokyo { max-width: 15.5rem; }
+}
+@media (max-height: 760px) and (min-width: 540px) and (max-width: 760px) {
+  .credit--tokyo { max-width: 13rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -402,6 +402,8 @@ export class Pipeline {
       tScatter: { value: atmosphere.apScatter.texture },
       tTransmit: { value: atmosphere.apTransmit.texture },
       uSunE: { value: 1 },
+      uCloudContrast: { value: 1 },
+      uOpenSky: { value: 0 },
       uWeather: { value: new THREE.Vector4() },
       uBeacon: { value: new THREE.Vector4() },
       uTrueSun: { value: new THREE.Vector3() },
@@ -538,6 +540,8 @@ export class Pipeline {
     if (look.beacon) ap.uBeacon.value.fromArray(look.beacon)
     else ap.uBeacon.value.w = 0
     if (l) {
+      ap.uCloudContrast.value = look.cloudContrast ?? 1
+      ap.uOpenSky.value = look.openSky ? 1 : 0
       ap.uWeather.value.set(look.clouds ? l.cover : 0, Number(look.paris), l.alt, l.fog)
       ap.uTrueSun.value.fromArray(l.sunTrue)
       ap.uIncident.value = 1 / look.exposure

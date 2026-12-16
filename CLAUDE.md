@@ -1,7 +1,7 @@
 # schwe
 
-schwe.org: New York, London and Paris as matte white architectural models in a studio, shot with a long
-lens. All three are also drawn as photographs (src/city/real/, on by default, `?real=0` for the plaster):
+schwe.org: New York, London, Paris and Tokyo as matte white architectural models in a studio, shot with a long
+lens. All four are also drawn as photographs (src/city/real/, on by default, `?real=0` for the plaster):
 the same models, sun and weather through a game-style renderer. Each model is lit by its city's real sun at this minute, lights its windows after dark, and stands
 under its city's current weather. The weather interface is the only interface. Switching cities is the
 main interaction.
@@ -26,12 +26,16 @@ photoreal cities render through their own passes (src/city/real/pipeline.js), no
                                               parks and trees on the plinth -> public/models/new-york-cover.png
     python3 scripts/models/context.py --city new-york && node scripts/models/context.mjs --city new-york
                                               the surroundings -> public/models/new-york-context.{png,bin,json}
-    node scripts/shots.mjs [--city paris|london] [--url ...]   noon, golden hour, night, rain (and, for
+    node scripts/shots.mjs [--city paris|london|tokyo] [--url ...]   noon, golden hour, night, rain (and, for
                                               Paris and London, overcast) screenshots -> docs/shots/,
-                                              docs/paris/shots/, docs/london/shots/
-    xvfb-run -a node scripts/bench.mjs [--city paris|london]   frame time at 1920 x 1080 in a headed Chrome
+                                              docs/paris/shots/, docs/london/shots/, docs/tokyo/shots/
+    xvfb-run -a node scripts/bench.mjs [--city paris|london|tokyo]   frame time at 1920 x 1080 in a headed Chrome
     node scripts/smoke.mjs http://localhost:5173/    browser checks, including GPU resource counts in dev
     sh scripts/review.sh http://localhost:4173/ review/cinema/after    comparison captures (docs/cinema.md)
+    python3 scripts/models/plateau.py         Tokyo's surveyed heights, after fetch and context.py, before both builds
+    node scripts/models/streets.mjs            Tokyo's main roads into tokyo-context.json (context.mjs does too)
+    sh scripts/tokyo-review.sh http://localhost:4173/    paired full and lite captures plus the local gallery
+    sh scripts/tokyo-bench.sh http://localhost:4173/     measure both renderers in headed Chrome
     node scripts/stages.mjs [--city paris|london] --url ...    the photoreal stack one technique at a time
 
 Never push or deploy without being asked.
@@ -51,7 +55,7 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
 ## Map
 
     src/App.jsx              weather fetching, city selection (click, arrow keys, swipe, hash), loader
-    src/city/cities.js       the three cities and their hand-picked views (wide and tall)
+    src/city/cities.js       the four cities and their hand-picked views (wide and tall)
     src/city/look.js         sun + weather -> every number the scene is lit by; blendable
     src/city/Stage.jsx       canvas, camera rig, light, shadow map, the move between cities
     src/city/Maquette.jsx    one city: GLB, plinth with the ground map, its patch of floor
@@ -59,7 +63,10 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/newYork.js      New York's own night: lamp colours, Times Square, crowns, red roof lights
     src/city/london.js       London's night: lamps, landmarks, the Eye, bridges, the Embankments
     src/city/paris.js        Paris's night: lamps, the Eiffel Tower's schedule, monuments, the Champs-Élysées
-    src/city/nightKit.js     what London's and Paris's nights share: windows, floodlights, street lamps, traffic
+    src/city/tokyo.js        Tokyo classification, windows, shops and bridge lights
+    src/city/real/tokyo.js   Sumida surfaces and reflections, with geometry in skytree.js and sumida.js
+    src/city/real/cityLights.js   Tokyo's street lamps, far lights and moving traffic on the mapped streets
+    src/city/nightKit.js     Shared windows, floodlights, street lamps, traffic
     src/city/solids.js       per-building facts worked out at load, the draw split, red obstruction lights
     src/city/Precip.jsx      rain and snow over a plinth or near the photographic lens
     src/content/cityWeather.js   one Open-Meteo request for all cities; parsing
@@ -75,12 +82,12 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
                              context.* (parks; the surroundings)
     docs/                    rendering-research.md (techniques, sources, results), reference.md (the
                              photographs; files gitignored), assets.md (licences), shots/; paris/ and london/
-                             the same for Paris and London
+                             the same for Paris and London. See tokyo/rendering-research.md for Tokyo
 
 ## Rules
 
-- No AI-generated images, video or art. Geometry comes from OpenStreetMap via Overture Maps; pictures of
-  the site are screenshots of the site.
+- No AI-generated images, video or art. Geometry comes from OpenStreetMap via Overture Maps (and, for Tokyo,
+  building heights from Japan's open PLATEAU data); pictures of the site are screenshots of the site.
 - Never invent data. Unread weather shows clear skies and the interface says "weather unavailable".
   A building with no mapped height gets the city's median, and the build prints how many did.
 - The scene and the interface read the same weather object. Do not add a second request for either.
@@ -94,4 +101,5 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
 - When in doubt, remove an effect.
 - Frame-rate numbers from headless Chrome mean nothing (software rendering). Measure on real hardware.
 - Per-frame values live in plain objects mutated in useFrame (the look, the rig), never React state.
-- Credits stay on screen: OpenStreetMap contributors and Overture Maps (ODbL), Open-Meteo (CC BY 4.0).
+- Credits stay on screen: OpenStreetMap contributors and Overture Maps (ODbL), Open-Meteo (CC BY 4.0), and
+  PLATEAU (MLIT, CC BY 4.0) with Tokyo.

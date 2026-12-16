@@ -4,7 +4,7 @@
 // the moment is fixed by replacing Date (fixClock) and the weather by answering Open-Meteo's request
 // with a fixture, so nothing dev-only is needed. Reduced motion stops the camera's drift, so runs match.
 //
-//   node scripts/shots.mjs [--city new-york|paris] [--url http://localhost:4173/] [--out docs/shots]
+//   node scripts/shots.mjs [--city new-york|london|paris|tokyo] [--url http://localhost:4173/] [--out docs/shots]
 //        [--tag final] [--size 1920x1080] [--only noon,night] [--query fx=-taa] [--settle 20000] [--headed]
 //        [--jpeg]
 //
@@ -15,6 +15,7 @@
 
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
+import { getTimes } from 'suncalc'
 import path from 'node:path'
 
 // Playwright is not a dependency of the site: any installed copy will do (resolved through NODE_PATH too).
@@ -49,6 +50,20 @@ export const SHOTS = [
 // is 15:10 (5.8 degrees, behind the landscape view's right shoulder: it looks east-north-east).
 export const SHOTS_BY_CITY = {
   'new-york': SHOTS,
+  tokyo: [
+    { name: 'sunrise', at: '2026-11-21T21:25:00Z', wx: 'clear' },
+    { name: 'noon', at: '2026-11-22T03:00:00Z', wx: 'clear' },
+    { name: 'golden', at: '2026-11-22T06:55:00Z', wx: 'clear' },
+    { name: 'twilight', at: '2026-11-22T07:53:00Z', wx: 'clear' },
+    { name: 'night', at: '2026-11-22T11:00:00Z', wx: 'clear' },
+    { name: 'overcast', at: '2026-11-22T02:00:00Z', wx: 'overcast' },
+    { name: 'rain', at: '2026-11-22T04:00:00Z', wx: 'rain' },
+    { name: 'iki', at: '2026-11-23T11:00:00Z', wx: 'clear' },
+    { name: 'miyabi', at: '2026-11-24T11:00:00Z', wx: 'clear' },
+    { name: 'night-rain', at: '2026-11-22T11:00:00Z', wx: 'rain' },
+    { name: 'fog', at: '2026-11-22T03:00:00Z', wx: 'fog' },
+    { name: 'snow', at: '2026-11-22T03:00:00Z', wx: 'snow' },
+  ],
   london: [
     { name: 'noon', at: '2026-11-22T12:00:00Z', wx: 'clear' },
     { name: 'overcast', at: '2026-11-22T10:30:00Z', wx: 'overcast' },
@@ -110,6 +125,15 @@ function forecast(at, wx, offset, zone) {
     hourly: { time: hours, temperature_2m: curve(c.temperature_2m), apparent_temperature: curve(c.apparent_temperature), precipitation_probability: hours.map(() => (c.rain ? 90 : 0)), precipitation: hours.map(() => c.rain * 4), cloud_cover: hours.map(() => c.cloud_cover), relative_humidity_2m: hours.map(() => c.relative_humidity_2m), wind_speed_10m: hours.map(() => c.wind_speed_10m) },
     daily: { time: days, weather_code: days.map(() => c.weather_code), temperature_2m_max: days.map(() => 11), temperature_2m_min: days.map(() => 3), sunrise: days.map((d) => `${d}T06:50`), sunset: days.map((d) => `${d}T16:31`), daylight_duration: days.map(() => 34500), precipitation_sum: days.map(() => (c.rain ? 9 : 0)), precipitation_probability_max: days.map(() => (c.rain ? 90 : 0)), uv_index_max: days.map(() => 2), wind_speed_10m_max: days.map(() => 25) },
   }
+  if (zone === 'JST') {
+    const clock = local(t).slice(11)
+    const solar = days.map((d) => getTimes(new Date(d + 'T03:00Z'), 35.71, 139.803))
+    const jst = (d) => local(new Date(+d + 9 * 3600e3))
+    one.daily.sunrise = solar.map((s) => jst(s.sunrise))
+    one.daily.sunset = solar.map((s) => jst(s.sunset))
+    one.daily.daylight_duration = solar.map((s) => Math.round((s.sunset - s.sunrise) / 1000))
+    one.current.is_day = Number(clock >= one.daily.sunrise[0].slice(11) && clock < one.daily.sunset[0].slice(11))
+  }
   return one
 }
 
@@ -134,15 +158,15 @@ export async function fixClock(page, at) {
 // Answers Open-Meteo's two requests with the fixture for this moment and weather.
 export async function fixtureRoutes(page, at, wx) {
   const headers = { 'access-control-allow-origin': '*' }
-  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}], headers }))
-  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET')], headers }))
+  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}, { current: { us_aqi: 32, pm2_5: 6 } }], headers }))
+  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET'), forecast(at, wx, 9, 'JST')], headers }))
 }
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   for (const shot of SHOTS_BY_CITY[CITY]) {
-    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'twilight', 'snow', 'fog'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
+    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'twilight', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
     const page = await ctx.newPage()
     const errors = []

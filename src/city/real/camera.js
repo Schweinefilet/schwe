@@ -1,4 +1,4 @@
-// Coordinates match cities.js. Frame the photographs separately from the three studio slabs.
+// Coordinates match cities.js. Frame the photographs separately from the studio slabs.
 // Manhattan looks up the island, London follows the bend in the Thames, Paris looks northeast
 // with the Seine on the left. Portrait London stays on the same bank as landscape so a tablet never
 // interpolates through a side-on view between two opposite bearings.
@@ -16,6 +16,13 @@ export const FRAMES = {
   paris: {
     wide: { at: [-1930, 135, -9], bearing: 55, elevation: 5.3, distance: 1350, fov: 22 },
     tall: { at: [-1885, 152, -77], bearing: 39, elevation: 5.8, distance: 1360, fov: 24.6 },
+  },
+  // From above the Sumida's west bank: the river leads past both bridges to the horizon, Asahi and Skytree
+  // stand clear of each other. Portrait moves west and up, over the surveyed blocks of the near bank, until the
+  // bridges and Asahi stack beneath the tower.
+  tokyo: {
+    wide: { at: [329, 143, 89], bearing: 57, elevation: 2.5, distance: 1800, fov: 31.5 },
+    tall: { at: [424, 154, 93], bearing: 78, elevation: 4, distance: 1800, fov: 42 },
   },
 }
 

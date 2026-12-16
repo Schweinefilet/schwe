@@ -1,4 +1,6 @@
 import { realUniforms } from './materials.js'
+import { apartments, asahi, sumida } from './sumida.js'
+import { skytree, SKYTREE } from './skytree.js'
 import { seine } from './seine.js'
 import { eiffel } from './eiffel.js'
 import { workshop, roofscape } from './architecture.js'
@@ -8,6 +10,8 @@ import * as THREE from 'three'
 // A small local height field for glass reflections, built from the loaded mesh. The
 // context map deliberately omits this area. X east, Z south, 8 m cells, 2 m per level.
 const SIZE = 1024
+// Slate, weathered slate, kawara tile, brown and blue-grey colour steel.
+const HOUSE_ROOFS = [0x5b6067, 0x83878b, 0x4a4f57, 0x7d6a5c, 0x66788a, 0x93928e, 0x6b6f74]
 const CELL = 8
 
 export function roofField(mesh, city) {
@@ -45,7 +49,7 @@ export function roofField(mesh, city) {
     const x1 = Math.min(SIZE - 1, grid(Math.max(ax, bx, cx)))
     const z0 = Math.max(0, grid(Math.min(az, bz, cz)))
     const z1 = Math.min(SIZE - 1, grid(Math.max(az, bz, cz)))
-    const level = Math.min(255, Math.round(h / 2))
+    const level = Math.min(255, Math.round(h / (city === 'tokyo' ? 2.5 : 2)))
     for (let j = z0; j <= z1; j++) {
       const dz = (j + 0.5 - SIZE / 2) * CELL - az
       for (let k = x0; k <= x1; k++) {
@@ -59,7 +63,7 @@ export function roofField(mesh, city) {
     }
     // Small-scale architectural texture, never added to surveyed landmarks or pitched
     // roofs. Inscribe each piece inside one roof triangle, including on concave blocks.
-    if (top.getY(a) & landmarkMask || h < top.getX(a) - 0.5 || h < 9) continue
+    if (top.getY(a) & landmarkMask || h < top.getX(a) - 0.5 || h < (city === 'tokyo' ? 7 : 9)) continue
     const ab = Math.hypot(ux, uz),
       ac = Math.hypot(vx, vz),
       bc = Math.hypot(bx - cx, bz - cz)
@@ -69,7 +73,9 @@ export function roofField(mesh, city) {
     // A matched pair of right triangles is a rectangular patch, even on
     // a building with a courtyard. Use the actual eaves and align the pitch
     // with its longer edge. Do not touch sloping or landmark geometry.
-    if (city !== 'new-york' && h < (city === 'london' ? 18 : 30) && radius > 1.3) {
+    // Tokyo's small houses: two in three of those under four storeys, as the view from Skytree shows them.
+    const house = city === 'tokyo' && h < 13.5 && (seed * 53.7) % 1 < 0.66 && mesh.geometry.attributes.kind.getX(a) < 0.5
+    if ((house || ((city === 'london' || city === 'paris') && h < (city === 'london' ? 18 : 30))) && radius > 1.3) {
       const [u, v, w] = ab > ac && ab > bc ? [a, b, c] : ac > bc ? [c, a, b] : [b, c, a]
       const key = Math.min(u, v) * position.count + Math.max(u, v)
       const d = diagonals.get(key)
@@ -77,11 +83,11 @@ export function roofField(mesh, city) {
       else if (Math.hypot(x(u) + x(v) - x(w) - x(d), z(u) + z(v) - z(w) - z(d)) < 1.2) {
         const long = Math.max(ab, ac, bc)
         const side = Math.min(ab, ac, bc)
-        if (side < 23 && long < 65 && Math.abs(ab * ab + ac * ac + bc * bc - 2 * long * long) < 0.12 * area2) {
+        if (side < (house ? 12 : 23) && long < (house ? 24 : 65) && Math.abs(ab * ab + ac * ac + bc * bc - 2 * long * long) < 0.12 * area2) {
           const dist = (i, j) => Math.hypot(x(i) - x(j), z(i) - z(j))
           const end = dist(u, w) > dist(v, w) ? u : v
           const length = dist(end, w)
-          const height = Math.min(side * 0.24, city === 'london' ? 3.4 : 2.6)
+          const height = Math.min(side * (house ? 0.27 : 0.24), city === 'london' ? 3.4 : 2.6)
           ridges.push({
             x: (x(u) + x(v)) / 2,
             z: (z(u) + z(v)) / 2,
@@ -90,7 +96,7 @@ export function roofField(mesh, city) {
             width: length,
             depth: side,
             height,
-            shade: city === 'london' ? 0x51555a : seed > 0.3 ? 0x86888a : 0x515561,
+            shade: house ? HOUSE_ROOFS[Math.floor(seed * 997) % HOUSE_ROOFS.length] : city === 'london' ? 0x51555a : seed > 0.3 ? 0x86888a : 0x515561,
           })
         }
       }
@@ -99,7 +105,7 @@ export function roofField(mesh, city) {
     const px = ax + (ux * ac + vx * ab) / perimeter
     const pz = az + (uz * ac + vz * ab) / perimeter
     const angle = ab < ac ? Math.atan2(-uz, ux) : Math.atan2(-vz, vx)
-    const chimney = city !== 'new-york' && h < 35
+    const chimney = (city === 'london' || city === 'paris') && h < 35
     const width = Math.min(1.5 * radius, chimney ? 3.6 : 5 + seed * 9)
     const height = chimney ? 1.7 + seed : Math.min(width * 0.6, 2.2 + seed * 3)
     fittings.push({
@@ -110,8 +116,19 @@ export function roofField(mesh, city) {
       width,
       depth: width * 0.6,
       height,
-      shade: chimney ? 0x8b7565 : seed > 0.6 ? 0xb0afaa : 0x656469,
+      shade: chimney ? 0x8b7565 : city === 'tokyo' ? (seed > 0.4 ? 0xd8d6d0 : 0x9fa1a1) : seed > 0.6 ? 0xb0afaa : 0x656469,
     })
+  }
+  if (city === 'tokyo') {
+    // Bound the shaft and galleries without turning the whole lattice into a solid wall.
+    const [x, z] = SKYTREE
+    for (const [radius, height] of [[31, 356], [21, 455], [10, 498], [4, 634]]) {
+      for (let j = grid(z-radius); j <= grid(z+radius); j++)
+        for (let i = grid(x-radius); i <= grid(x+radius); i++)
+          if (Math.hypot((i-SIZE/2+0.5)*CELL-x,(j-SIZE/2+0.5)*CELL-z) <= radius)
+            pixels[j*SIZE+i] = Math.round(height/2.5)
+    }
+    pixels[grid(z)*SIZE+grid(x)] = Math.round(634/2.5)
   }
   const texture = new THREE.DataTexture(pixels, SIZE, SIZE, THREE.RedFormat)
   texture.magFilter = texture.minFilter = THREE.LinearFilter
@@ -222,7 +239,7 @@ function instances(geometry, items, leaves = false) {
   return mesh
 }
 
-export function detailLayer(mesh, cover, ground, city, lite, towersBin) {
+export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {}) {
   const { texture, fittings, ridges } = roofField(mesh, city.id)
   const group = new THREE.Group()
   group.position.set(...city.offset)
@@ -238,6 +255,25 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin) {
   }
   group.add(instances(new THREE.BoxGeometry(), lite ? fittings.filter((p) => p.width > 5) : fittings))
   const trees = canopy(cover, ground, city, lite)
+  if (city.id === 'tokyo') {
+    const kit = workshop({ tokyo: true, landmark: true })
+    skytree(kit)
+    kit.build(group)
+    const bank = workshop({ tokyo: true })
+    for (const { x,y,z,width,height,angle } of fittings) {
+      if (x < -1500 || x > 400 || z < -490 || z > 850 || (lite && width <= 5)) continue
+      const h = y + height/2
+      // Vent caps and louvres sit directly on their host plant boxes.
+      const d = Math.min(width*0.42,2.8)
+      bank.box(x,h+0.19,z,d,0.44,d,0xa6a9aa,0,null,'drum')
+      if (!lite) for (const sign of [-1,1])
+        bank.box(x+Math.sin(angle)*width*0.302*sign,y,z+Math.cos(angle)*width*0.302*sign,width*0.82,height*0.6,0.12,0x8d9295,-angle)
+    }
+    sumida(bank, trees, lite, meta.streets)
+    asahi(bank)
+    apartments(mesh, bank, lite)
+    bank.build(group)
+  }
   if (city.id === 'london') {
     const kit = workshop()
     westminster(kit)
@@ -255,7 +291,7 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin) {
     kit.build(group)
   }
   if (city.id === 'paris') {
-    const tower = workshop(true)
+    const tower = workshop({ tower: true })
     eiffel(tower)
     tower.build(group)
     const banks = workshop()

@@ -1,4 +1,4 @@
-// The weather for the three cities: one Open-Meteo forecast request for all of them (free for
+// The weather for the cities: one Open-Meteo forecast request for all of them (free for
 // non-commercial use, no key; the data is CC BY 4.0, credited on screen). The same reading lights the
 // model (city/look.js) and fills the weather interface (ui/CityPanel.jsx, ui/WeatherPanel.jsx), so the
 // two can never disagree. A second request reads the air quality, for the panel only.

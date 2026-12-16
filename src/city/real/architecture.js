@@ -2,23 +2,42 @@ import { EYE_LIGHT } from './london.js'
 import { realUniforms } from './materials.js'
 import * as THREE from 'three'
 import { cityClock, plasterUniforms } from '../plaster.js'
+import { SKYTREE_LIGHT } from '../tokyo.js'
+
+const FINISH = {
+  matte: { roughness: 0.78 },
+  paint: { roughness: 0.5 },
+  polished: { roughness: 0.14 },
+  metal: { roughness: 0.42, metalness: 0.72 },
+  glass: { roughness: 0.1, metalness: 0.82 },
+}
+// Flat faces for a low cone: smooth normals would round its ridges away.
+const facet = (geometry) => {
+  const flat = geometry.toNonIndexed()
+  geometry.dispose()
+  flat.computeVertexNormals()
+  return flat
+}
 
 export const towerPower = { value: 0 }
 
 // Architectural pieces in local metres. One draw per primitive, with independently
 // coloured day materials and night illumination. The meshes participate in both
 // shadow and reflection passes. Width, height and depth are full extents.
-export function workshop(tower = false) {
+export function workshop({ tower = false, tokyo = false, plaster = false, landmark = false } = {}) {
   const batches = new Map()
   const pose = new THREE.Object3D()
   const up = new THREE.Vector3(0, 1, 0)
   const tint = new THREE.Color()
+  const solids = new Map()
+  let surface = 'matte'
   function add(shape, colour, glow) {
-    if (!batches.has(shape)) batches.set(shape, { matrices: [], colours: [], lights: [] })
-    const { matrices, colours, lights } = batches.get(shape)
+    const key = surface + ' ' + shape
+    if (!batches.has(key)) batches.set(key, { shape, surface, matrices: [], colours: [], lights: [] })
+    const { matrices, colours, lights } = batches.get(key)
     pose.updateMatrix()
     matrices.push(...pose.matrix.elements)
-    colours.push(...tint.setHex(colour).toArray())
+    colours.push(...tint.setHex(plaster ? 0xf3f0ea : colour).toArray())
     lights.push(...(glow || [0, 0, 0]))
   }
   function box(x, y, z, w, h, d, colour, angle = 0, glow = null, shape = 'box', tilt = 0) {
@@ -35,10 +54,29 @@ export function workshop(tower = false) {
     pose.quaternion.setFromUnitVectors(up, delta.normalize())
     add('box', colour, glow)
   }
+  // A surface other than matte paint for the pieces drawn inside `draw` (FINISH). The studio stays plaster.
+  function finish(name, draw) {
+    if (!plaster) surface = name
+    draw()
+    surface = 'matte'
+  }
+  // One piece of its own shape, already in local metres.
+  function solid(geometry, colour, glow = null) {
+    const shape = 'solid' + solids.size
+    solids.set(shape, geometry)
+    pose.position.set(0, 0, 0)
+    pose.rotation.set(0, 0, 0)
+    pose.scale.set(1, 1, 1)
+    add(shape, colour, glow)
+  }
   function build(group) {
-    for (const [shape, batch] of batches) {
-      const geometry =
-        shape === 'ball'
+    for (const batch of batches.values()) {
+      const { shape } = batch
+      const geometry = solids.has(shape)
+        ? solids.get(shape)
+        : shape === 'gem'
+          ? facet(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4))
+          : shape === 'ball'
           ? new THREE.SphereGeometry(0.5, 10, 6)
           : shape === 'spire'
             ? new THREE.CylinderGeometry(0.025, 0.5, 1, 8)
@@ -46,15 +84,25 @@ export function workshop(tower = false) {
               ? new THREE.CylinderGeometry(0.5, 0.5, 1, 16)
               : new THREE.BoxGeometry()
       geometry.setAttribute('lamp', new THREE.InstancedBufferAttribute(new Float32Array(batch.lights), 3))
-      const m = new THREE.MeshStandardMaterial({ roughness: 0.78 })
+      const m = new THREE.MeshStandardMaterial(FINISH[batch.surface])
       m.userData.sun = { value: 1 }
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uNight = plasterUniforms.uNight
-        shader.uniforms.uSnow = realUniforms.uSnow
-        shader.uniforms.uDay = cityClock.london.uDay
+        shader.uniforms.uSnow = plaster ? { value: 0 } : realUniforms.uSnow
+        shader.uniforms.uDay = tokyo ? cityClock.tokyo.uDay : cityClock.london.uDay
+        if (tokyo) {
+          shader.uniforms.uHour = cityClock.tokyo.uHour
+          shader.vertexShader =
+            'varying float vRise;\n' +
+            shader.vertexShader.replace('#include <project_vertex>', 'vRise = (instanceMatrix * vec4(transformed, 1.0)).y;\n#include <project_vertex>')
+        }
         shader.fragmentShader =
           'uniform float uSnow, uDay;\n' +
-          EYE_LIGHT +
+          (tokyo ? `
+            uniform float uHour;
+            varying float vRise;
+            ${SKYTREE_LIGHT}
+          ` : EYE_LIGHT) +
           shader.fragmentShader.replace(
             '#include <color_fragment>',
             `#include <color_fragment>
@@ -78,8 +126,19 @@ export function workshop(tower = false) {
             reflectedLight.indirectDiffuse *= vec3(0.76,0.82,0.91);
             reflectedLight.directDiffuse *= uDirect;
             reflectedLight.directSpecular *= uDirect * 0.25;
-            vec3 lamp = vLamp.x < 0.0 ? rimLight() : vLamp;
+            vec3 lamp = vLamp.x < 0.0 ? ${tokyo ? 'towerLight(-vLamp.x, vLamp.y, vRise, up)' : 'rimLight()'} : vLamp;
+            ${
+              tokyo
+                ? `// Floodlit paint keeps its form: the fixtures stand below and to the sides. Lamps themselves do not shade.
+            float bulb = smoothstep(0.75, 1.1, max(lamp.r, max(lamp.g, lamp.b)));
+            vec3 facing = inverseTransformDirection(normalize(vNormal), viewMatrix);
+            float fixture = 0.2 + 1.1 * max(0.0, 0.3 - facing.y) + 0.5 * max(0.0, dot(facing, vec3(-0.78, -0.2, 0.59)));
+            if (vLamp.x >= 0.0) lamp *= mix(fixture, 1.0, bulb);`
+                : ''
+            }
             totalEmissiveRadiance = uNight * (lamp + diffuseColor.rgb * 0.023);
+            ${landmark ? 'if (uHour < 12.0) totalEmissiveRadiance *= 0.055;' : ''}
+            ${plaster ? 'totalEmissiveRadiance *= 0.52;' : ''}
             ${
               tower
                 ? `
@@ -93,7 +152,7 @@ export function workshop(tower = false) {
             }`,
           )
       }
-      m.customProgramCacheKey = () => (tower ? 'ironwork' : 'architecture')
+      m.customProgramCacheKey = () => (tokyo ? 'tokyo-' + plaster + '-' + landmark : tower ? 'ironwork' : 'architecture')
       const mesh = new THREE.InstancedMesh(geometry, m, batch.colours.length / 3)
       mesh.instanceMatrix.array.set(batch.matrices)
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(batch.colours), 3)
@@ -101,10 +160,10 @@ export function workshop(tower = false) {
       group.add(mesh)
     }
   }
-  return { box, beam, build }
+  return { box, beam, finish, solid, build }
 }
 
-// Only replace triangles in the photographic scene. Share the immutable vertex
+// Tokyo also replaces the shaft and hall in the studio. Share the immutable vertex
 // buffers with the studio and retain the plain / landmark material split.
 export function cityGeometry(mesh, { id, halfLength, halfWidth }, image) {
   const src = mesh.geometry
@@ -128,7 +187,8 @@ export function cityGeometry(mesh, { id, halfLength, halfWidth }, image) {
     for (let j = start; j < start + count; j += 3) {
       const v = a[j]
       const lm = top.getY(v) & 31
-      if (lm === (london ? 12 : 1)) continue
+      if (id === 'tokyo' && (lm === 1 || lm === 3 || lm === 5)) continue
+      if ((london && lm === 12) || (id === 'paris' && lm === 1)) continue
       const x = centres[v * 2],
         z = centres[v * 2 + 1]
       if (bake.getZ(v) > 0.75 && top.getX(v) < 22) {
@@ -136,7 +196,7 @@ export function cityGeometry(mesh, { id, halfLength, halfWidth }, image) {
           row = Math.floor(((z / halfWidth + 1) * h) / 2)
         if (u >= 0 && u < w && row >= 0 && row < h && mask[(row * w + u) * 4 + 1] > 80) continue
         // Small kiosks at the feet of the tower inherit the district median.
-        if (!london && top.getX(v) > 15) {
+        if (id === 'paris' && top.getX(v) > 15) {
           if ((x + 1868) ** 2 + (z - 82) ** 2 < 140 ** 2) continue
           if (x < -2130 && z < 0 && z > -340 && Math.abs(top.getX(v) - 19.3) < 0.6) continue
           // Some floating pontoons have their centre a few metres inland.

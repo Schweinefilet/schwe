@@ -8,7 +8,7 @@ const url = process.argv[2] || 'http://localhost:5173/'
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, args: ['--ignore-gpu-blocklist'] })
 const errors = []
 const at = '2026-11-22T17:00:00Z'
-async function open(query, { motion = 'reduce', failure = false, touch = false } = {}) {
+async function open(query, { motion = 'reduce', failure = false, touch = false, city = 'new-york' } = {}) {
   const page = await browser.newPage({
     reducedMotion: motion,
     viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 },
@@ -17,7 +17,7 @@ async function open(query, { motion = 'reduce', failure = false, touch = false }
     deviceScaleFactor: touch ? 3 : 1,
   })
   page.on('pageerror', (e) => {
-    if (failure && e.message.includes('Could not load /models/new-york.glb')) return
+    if (failure && e.message.includes('Could not load /models/' + city + '.glb')) return
     errors.push(e.message)
   })
   page.on('console', (m) => {
@@ -26,7 +26,7 @@ async function open(query, { motion = 'reduce', failure = false, touch = false }
   await fixClock(page, at)
   await fixtureRoutes(page, at, 'rain')
   if (failure) await page.route('**/models/*.glb', (route) => route.abort())
-  await page.goto(url + '?' + query + '#new-york')
+  await page.goto(url + '?' + query + '#' + city)
   await page.waitForSelector('.loader.is-done', { state: 'attached' })
   if (!failure) await page.waitForSelector('canvas')
   return page
@@ -51,7 +51,7 @@ async function swipe(page, x, y, dx, dy) {
   }
 }
 
-async function layout(page, width, height) {
+async function layout(page, width, height, name = 'New York') {
   await page.setViewportSize({ width, height })
   await page.waitForTimeout(350)
   const faults = await page.evaluate(() => {
@@ -89,7 +89,7 @@ async function layout(page, width, height) {
   }
   await page.keyboard.press('Escape')
   await page.waitForSelector('.wx-more:focus')
-  assert.equal(await page.locator('h1').textContent(), 'New York')
+  assert.equal(await page.locator('h1').textContent(), name)
 }
 try {
   const page = await open('lite=0')
@@ -98,26 +98,33 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 })
   const memory = []
   for (let i = 0; i < 3; i++) {
-    for (const name of ['London', 'Paris', 'New York']) await select(page, name)
+    for (const name of ['London', 'Paris', 'Tokyo', 'New York']) await select(page, name)
     await page.waitForTimeout(550)
     memory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory, heapBytes: performance.memory?.usedJSHeapSize })))
   }
-  console.log('After 3, 6 and 9 switches', memory)
+  console.log('After 4, 8 and 12 switches', memory)
   for (const key of ['textures', 'geometries']) if (memory[0][key]) assert.ok(memory[2][key] <= memory[0][key] + 1, key)
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(() => location.hash === '#tokyo' && !document.querySelector('.is-veiled'))
+  for (const size of [[320, 568], [360, 740], [568, 320], [844, 390], [768, 1024], [931, 640], [1440, 900]]) await layout(page, ...size, 'Tokyo')
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => location.hash === '#new-york' && !document.querySelector('.is-veiled'))
   await page.close()
   const mobile = await open('lite=1', { motion: 'no-preference', touch: true })
   await mobile.keyboard.press('ArrowRight')
   await mobile.keyboard.press('ArrowRight')
   await mobile.waitForFunction(() => location.hash === '#paris' && document.querySelector('h1')?.textContent === 'Paris' && !document.querySelector('.is-veiled'))
+  await swipe(mobile, 300, 380, -165, -10)
+  await mobile.waitForFunction(() => location.hash === '#tokyo' && !document.querySelector('.is-veiled'))
   await swipe(mobile, 90, 380, 160, -10)
-  await mobile.waitForFunction(() => location.hash === '#london' && document.querySelector('h1')?.textContent === 'London' && !document.querySelector('.is-veiled'))
+  await mobile.waitForFunction(() => location.hash === '#paris' && document.querySelector('h1')?.textContent === 'Paris' && !document.querySelector('.is-veiled'))
   await mobile.locator('.wx-more').tap()
   await mobile.waitForSelector('.wx-close:focus')
   await swipe(mobile, 170, 650, 0, -375)
   await mobile.waitForFunction(() => document.querySelector('.wx-panel')?.scrollTop > 100)
   await mobile.locator('.wx-close').tap()
-  await mobile.evaluate(() => { location.hash = '#new-york' })
-  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'New York' && !document.querySelector('.is-veiled'))
+  await mobile.evaluate(() => { location.hash = '#tokyo' })
+  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'Tokyo' && !document.querySelector('.is-veiled'))
   // An unread forecast must be disclosed even when the sky can still render.
   await mobile.route('https://api.open-meteo.com/**', (r) => r.fulfill({
     json: [], headers: { 'access-control-allow-origin': '*' },
@@ -129,9 +136,15 @@ try {
   await mobile.close()
   const studio = await open('real=0')
   await select(studio, 'London')
+  await select(studio, 'Tokyo')
   await studio.waitForTimeout(850)
   await studio.close()
-  const fallback = await open('lite=1', { failure: true })
+  const travel = await open('real=0&lite=1', { motion: 'no-preference', city: 'paris' })
+  await select(travel, 'Tokyo')
+  await travel.waitForTimeout(3800)
+  assert.equal(await travel.evaluate(() => location.hash), '#tokyo')
+  await travel.close()
+  const fallback = await open('lite=1', { failure: true, city: 'tokyo' })
   await fallback.waitForSelector('.no-model')
   await select(fallback, 'Paris')
   await fallback.locator('.wx-more').click()

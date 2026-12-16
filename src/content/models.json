@@ -34,5 +34,15 @@
     "floodlit": [
       "Tour Eiffel"
     ]
+  },
+  "tokyo": {
+    "name": "Tokyo",
+    "center": [
+      35.71,
+      139.803
+    ],
+    "axisBearing": 90,
+    "halfLength": 2250,
+    "halfWidth": 1600
   }
 }

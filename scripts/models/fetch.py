@@ -6,8 +6,9 @@ and Overture Maps Foundation, ODbL; water: © OpenStreetMap contributors, ODbL):
   data/models/<city>-buildings.json   footprints (GeoJSON geometry) with height, floors, roof shape
   data/models/<city>-water.json       water polygons
   data/models/<city>-infra.json       bridge and pier outlines (polygons)
+  data/models/tokyo-streets.json      Tokyo's road centre lines, tertiary and up (and -transport: its railways)
 
-Both gitignored. Needs duckdb (pip install duckdb). Overpass, which scripts/skyline/ used, is not always
+All gitignored. Needs duckdb (pip install duckdb). Overpass, which scripts/skyline/ used, is not always
 reachable; Overture's bucket is plain HTTPS.
 
   python3 scripts/models/fetch.py --city new-york [--release 2026-10-21.0]
@@ -25,6 +26,7 @@ import duckdb
 ap = argparse.ArgumentParser()
 ap.add_argument('--city', required=True)
 ap.add_argument('--release', default='2026-10-21.0')
+ap.add_argument('--streets', action='store_true', help="refresh Tokyo's centre lines alone")
 args = ap.parse_args()
 
 here = os.path.dirname(__file__)
@@ -69,27 +71,40 @@ def rows(sql):
         yield {k: v for k, v in d.items() if v is not None}
 
 
-buildings = []
-for kind in ('building', 'building_part'):
-    extra = 'has_parts, NULL AS building_id' if kind == 'building' else 'NULL AS has_parts, building_id'
-    buildings += [dict(r, kind=kind) for r in rows(f"""
-        SELECT id, names.primary AS name, height, num_floors, min_height, min_floor, roof_shape, roof_height,
-               roof_direction, roof_orientation, {extra}, ST_AsGeoJSON(geometry) AS geometry
-        FROM read_parquet({files('buildings', kind)})
-        WHERE {box}""")]
-json.dump(buildings, open(os.path.join(out, f'{args.city}-buildings.json'), 'w'))
-print(f'{args.city}: {len(buildings)} buildings and parts')
+if not args.streets:
+    buildings = []
+    for kind in ('building', 'building_part'):
+        extra = 'has_parts, NULL AS building_id' if kind == 'building' else 'NULL AS has_parts, building_id'
+        buildings += [dict(r, kind=kind) for r in rows(f"""
+            SELECT id, names.primary AS name, height, num_floors, min_height, min_floor, roof_shape, roof_height,
+                   roof_direction, roof_orientation, {extra}, ST_AsGeoJSON(geometry) AS geometry
+            FROM read_parquet({files('buildings', kind)})
+            WHERE {box}""")]
+    json.dump(buildings, open(os.path.join(out, f'{args.city}-buildings.json'), 'w'))
+    print(f'{args.city}: {len(buildings)} buildings and parts')
 
-water = list(rows(f"""
-    SELECT id, subtype, class, ST_AsGeoJSON(geometry) AS geometry
-    FROM read_parquet({files('base', 'water')})
-    WHERE {box} AND ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"""))
-json.dump(water, open(os.path.join(out, f'{args.city}-water.json'), 'w'))
-print(f'{args.city}: {len(water)} water polygons')
+    water = list(rows(f"""
+        SELECT id, subtype, class, ST_AsGeoJSON(geometry) AS geometry
+        FROM read_parquet({files('base', 'water')})
+        WHERE {box} AND ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"""))
+    json.dump(water, open(os.path.join(out, f'{args.city}-water.json'), 'w'))
+    print(f'{args.city}: {len(water)} water polygons')
 
-infra = list(rows(f"""
-    SELECT id, subtype, class, names.primary AS name, ST_AsGeoJSON(geometry) AS geometry
-    FROM read_parquet({files('base', 'infrastructure')})
-    WHERE {box} AND subtype IN ('bridge', 'pier') AND ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"""))
-json.dump(infra, open(os.path.join(out, f'{args.city}-infra.json'), 'w'))
-print(f'{args.city}: {len(infra)} bridge and pier outlines')
+    infra = list(rows(f"""
+        SELECT id, subtype, class, names.primary AS name, ST_AsGeoJSON(geometry) AS geometry
+        FROM read_parquet({files('base', 'infrastructure')})
+        WHERE {box} AND subtype IN ('bridge', 'pier') AND ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"""))
+    json.dump(infra, open(os.path.join(out, f'{args.city}-infra.json'), 'w'))
+    print(f'{args.city}: {len(infra)} bridge and pier outlines')
+
+# Tokyo's avenues, expressways and railways as centre lines: the streets go into the ground map and the
+# context file (build.mjs, context.mjs), the railways guided the viaducts in src/city/real/sumida.js.
+if args.city == 'tokyo':
+    segments = list(rows(f"""
+        SELECT class, subtype, names.primary AS name, ST_AsGeoJSON(geometry) AS geometry
+        FROM read_parquet({files('transportation', 'segment')})
+        WHERE {box} AND (class IN ('motorway', 'primary', 'trunk', 'secondary', 'tertiary') OR subtype = 'rail')"""))
+    streets = [s for s in segments if s['subtype'] == 'road']
+    json.dump(streets, open(os.path.join(out, 'tokyo-streets.json'), 'w'), ensure_ascii=False)
+    json.dump([s for s in segments if s['subtype'] == 'rail'], open(os.path.join(out, 'tokyo-transport.json'), 'w'), ensure_ascii=False)
+    print(len(streets), 'road segments,', len(segments) - len(streets), 'rail')
