@@ -734,3 +734,13 @@ Reserve handwriting for the name. The corner shows current temperature, place, l
 condition. Forecast contains the apparent temperature, range and full detail. The credits remain
 visible and a failed model still leaves the forecast available. Browser checks cover focus,
 keyboard navigation, scroll, narrow screens and repeated changes of city.
+
+## 2026-12-16 — London and Paris from the river
+
+The [river study](docs/river-views.md) supersedes the December London and Paris camera,
+roof and lighting decisions. Moving much closer made structural detail and contact shadows
+worth their cost. The new views use separate portrait targets, open landmark frames and
+modelled waterfronts. New York and the plaster cameras retain their settings. The Thames
+composition trades the Shard for a clear line through Westminster and the Eye to the City.
+The Paris frame follows the Seine past the tower. The study includes the visual comparisons,
+measurement method and remaining approximations.

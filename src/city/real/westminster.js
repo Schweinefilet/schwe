@@ -164,6 +164,28 @@ export function launch({ box }, x, z, angle, l) {
 
 export function thames(kit, trees) {
   const { box, beam } = kit
+  // The street between the Abbey and the Palace. Stone edging,
+  // iron railings and small pools of light separate road and forecourt.
+  const street = (z, y, across = 0) => [-1719 - (z - 980) * 0.124 + across, y, z]
+  box(...street(1038, 0.1), 16, 0.22, 223, 0x544f4c, 0.124)
+  for (const side of [-1, 1]) {
+    beam(street(928, 0.3, side * 8), street(1148, 0.3, side * 8), 0.52, 0xbcae96)
+    for (let z = 941; z < 1140; z += 22) {
+      box(...street(z, 4.2, side * 9), 0.25, 8.4, 0.25, iron)
+      box(...street(z, 8.6, side * 9), 0.94, 1.33, 0.94, iron, 0, lamp, 'ball')
+      const bus = side > 0 && z === 1029
+      if (!bus && (z + side) % 5 < 3) continue
+      box(...street(z, bus ? 2.4 : 1, side * 3), 2.44, bus ? 4.37 : 1.63, bus ? 10.6 : 4.2, bus ? 0xb71c20 : iron, 0.124)
+      if (bus) for (const y of [1.7, 3.6]) box(...street(z, y, side * 3), 2.54, 1, 9.8, 0x323c40, 0.124, [0.19, 0.15, 0.105])
+    }
+  }
+  for (let z = 968; z < 1085; z += 4) {
+    if (z > 1054 && z < 1075) continue
+    const p = (y) => street(z, y, 14)
+    box(...p(1.5), 0.58, 3, 0.58, ashlar)
+    box(...p(2.92), 0.82, 0.44, 0.82, ashlar)
+    box(...p(1.2), 0.22, 2.2, 4, iron, 0.124)
+  }
   // The train shed spans at Waterloo, along the approach from the south-west.
   for (let i = 0; i < 7; i++) {
     const x = -919 + i * 21,

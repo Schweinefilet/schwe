@@ -1,3 +1,4 @@
+import { EYE_LIGHT } from './london.js'
 import { realUniforms } from './materials.js'
 import * as THREE from 'three'
 import { cityClock, plasterUniforms } from '../plaster.js'
@@ -53,6 +54,7 @@ export function workshop(tower = false) {
         shader.uniforms.uDay = cityClock.london.uDay
         shader.fragmentShader =
           'uniform float uSnow, uDay;\n' +
+          EYE_LIGHT +
           shader.fragmentShader.replace(
             '#include <color_fragment>',
             `#include <color_fragment>
@@ -76,12 +78,7 @@ export function workshop(tower = false) {
             reflectedLight.indirectDiffuse *= vec3(0.76,0.82,0.91);
             reflectedLight.directDiffuse *= uDirect;
             reflectedLight.directSpecular *= uDirect * 0.25;
-            vec3 lamp = vLamp;
-            if (lamp.x < 0.0) {
-              float k = mod(uDay,7.0);
-              lamp = k<1.0 ? vec3(0.38,0.69,2.2) : k<2.0 ? vec3(1.4,0.29,1.95)
-                   : k<3.0 ? vec3(1.55,1.6,1.8) : k<4.0 ? vec3(1.95,0.91,0.21) : vec3(2.3,0.038,0.094);
-            }
+            vec3 lamp = vLamp.x < 0.0 ? rimLight() : vLamp;
             totalEmissiveRadiance = uNight * (lamp + diffuseColor.rgb * 0.023);
             ${
               tower

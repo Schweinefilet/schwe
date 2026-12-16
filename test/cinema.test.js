@@ -113,35 +113,47 @@ test('the tower has four separate footings, open ironwork, three galleries and a
     },
   })
   assert.ok(braces > 1500)
-  const bases = boxes.filter(({y})=>y < 4)
+  const bases = boxes.filter(({ y }) => y < 4)
   assert.equal(bases.length, 4)
-  for(const sign of [-1,1]) for(const other of [-1,1]){
-    const [x,,z] = champ(50*sign,0,50*other)
-    assert.ok(bases.some(b=>b.x===x && b.z===z && b.w===25))
-  }
-  for (const y of [57.6,115.7,276.1]) assert.ok(boxes.some(b=>b.y===y && b.w>=17))
-  assert.equal(Math.max(...boxes.map(b=>b.y+b.h/2)),330)
+  for (const sign of [-1, 1])
+    for (const other of [-1, 1]) {
+      const [x, , z] = champ(50 * sign, 0, 50 * other)
+      assert.ok(bases.some((b) => b.x === x && b.z === z && b.w === 25))
+    }
+  for (const y of [57.6, 115.7, 276.1]) assert.ok(boxes.some((b) => b.y === y && b.w >= 17))
+  assert.equal(Math.max(...boxes.map((b) => b.y + b.h / 2)), 330)
 })
 
 test('the palace towers, Eye and full Eiffel silhouette clear the controls during camera drift', () => {
   const points = {
-    london: [[-1633,54,807],[-1294,135,515],[-1688,86,1069]],
-    paris: [champ(0,330,0), ...[-1,1].flatMap(x=>[-1,1].map(z=>champ(x*62.5,0,z*62.5)))],
+    london: [
+      [-1633, 54, 807],
+      [-1294, 135, 515],
+      [-1688, 86, 1069],
+    ],
+    paris: [champ(0, 330, 0), ...[-1, 1].flatMap((x) => [-1, 1].map((z) => champ(x * 62.5, 0, z * 62.5)))],
   }
   for (const [id, landmarks] of Object.entries(points)) {
-    for (const aspect of [0.38,0.46,0.63,0.75,1,1.25,1.57,1.78,2.4]) {
-      const {at,fov,distance,bearing,elevation} = framing(id,aspect)
-      const focus = new THREE.Vector3(at[0],at[1],-at[2])
-      const camera = new THREE.PerspectiveCamera(fov,aspect,nearPlane(id),120000)
-      for(const da of [-1.65,1.65]) for(const de of [-0.18,0.18]) {
-        camera.position.setFromSphericalCoords(distance,THREE.MathUtils.degToRad(90-elevation-de),-THREE.MathUtils.degToRad(bearing+da)).add(focus)
-        camera.lookAt(focus)
-        camera.updateMatrixWorld()
-        for (const point of landmarks) {
-          const p = new THREE.Vector3(...point).project(camera)
-          assert.ok(Math.abs(p.x)<0.94 && p.y < (aspect < 0.75 ? 0.73 : 0.81) && p.y > -0.74 && Math.abs(p.z)<1, [id,aspect,p.toArray()])
+    for (const aspect of [0.38, 0.46, 0.63, 0.75, 1, 1.25, 1.57, 1.78, 2.4]) {
+      const { at, fov, distance, bearing, elevation } = framing(id, aspect)
+      const focus = new THREE.Vector3(at[0], at[1], -at[2])
+      const camera = new THREE.PerspectiveCamera(fov, aspect, nearPlane(id), 120000)
+      for (const da of [-1.65, 1.65])
+        for (const de of [-0.18, 0.18]) {
+          camera.position
+            .setFromSphericalCoords(distance, THREE.MathUtils.degToRad(90 - elevation - de), -THREE.MathUtils.degToRad(bearing + da))
+            .add(focus)
+          camera.lookAt(focus)
+          camera.updateMatrixWorld()
+          for (const point of landmarks) {
+            const p = new THREE.Vector3(...point).project(camera)
+            assert.ok(Math.abs(p.x) < 0.94 && p.y < (aspect < 0.75 ? 0.73 : 0.81) && p.y > -0.74 && Math.abs(p.z) < 1, [
+              id,
+              aspect,
+              p.toArray(),
+            ])
+          }
         }
-      }
     }
   }
 })
