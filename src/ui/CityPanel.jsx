@@ -6,7 +6,7 @@ import WeatherPanel from './WeatherPanel.jsx'
 import { round } from './weatherCharts.jsx'
 
 // The whole interface, laid over the studio: the selected city's name, its local time and its weather in
-// the corner; the three cities to choose from; "Forecast", which opens every reading on frosted glass
+// the corner; the city buttons; "Forecast", which opens every reading on frosted glass
 // (WeatherPanel.jsx). The weather shown is the reading that lights the model (content/cityWeather.js).
 // `status` is 'reading' until the first answer, then 'read' or 'failed': when a city's weather could not
 // be read the model shows clear skies, and the corner says so.

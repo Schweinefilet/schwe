@@ -38,7 +38,7 @@ const pointFrag = /* glsl */ `
   void main() {
     if (uAfter > 0.5 && texelFetch(tBuild, ivec2(gl_FragCoord.xy), 0).a < 64000.0) discard;
     float r = length(gl_PointCoord - 0.5) * 2.0;
-    float core = smoothstep(1.0, 0.1, r);
+    float core = 1.0 - smoothstep(0.1, 1.0, r);
     gl_FragColor = vec4(vLight * core * core, 1.0);
   }
 `
@@ -247,7 +247,7 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
   }
   const cars = new THREE.Mesh(body, paint)
   cars.receiveShadow = true
-  // Two points a car: white ahead, red behind, whichever end the lens sees.
+  // One point per car, white or red according to which end the lens sees.
   const beamGeometry = share(new THREE.BufferGeometry(), THREE.BufferAttribute)
   const beamVertex = /* glsl */ `
     uniform float uNight;

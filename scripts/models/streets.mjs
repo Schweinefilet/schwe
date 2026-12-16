@@ -114,7 +114,7 @@ export async function tokyoStreets() {
   return out
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const path = new URL('public/models/tokyo-context.json', root)
   const meta = JSON.parse(await readFile(path, 'utf8'))
   meta.streets = await tokyoStreets()

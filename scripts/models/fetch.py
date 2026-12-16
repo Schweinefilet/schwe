@@ -100,10 +100,13 @@ if not args.streets:
 # Tokyo's avenues, expressways and railways as centre lines: the streets go into the ground map and the
 # context file (build.mjs, context.mjs), the railways guided the viaducts in src/city/real/sumida.js.
 if args.city == 'tokyo':
+    # Parallel scans can return road segments in a different order. The join in streets.mjs
+    # grows each road from its first segment and the renderer seeds lamps by road index.
     segments = list(rows(f"""
         SELECT class, subtype, names.primary AS name, ST_AsGeoJSON(geometry) AS geometry
-        FROM read_parquet({files('transportation', 'segment')})
-        WHERE {box} AND (class IN ('motorway', 'primary', 'trunk', 'secondary', 'tertiary') OR subtype = 'rail')"""))
+        FROM read_parquet({files('transportation', 'segment')}, file_row_number = true)
+        WHERE {box} AND (class IN ('motorway', 'primary', 'trunk', 'secondary', 'tertiary') OR subtype = 'rail')
+        ORDER BY filename, file_row_number"""))
     streets = [s for s in segments if s['subtype'] == 'road']
     json.dump(streets, open(os.path.join(out, 'tokyo-streets.json'), 'w'), ensure_ascii=False)
     json.dump([s for s in segments if s['subtype'] == 'rail'], open(os.path.join(out, 'tokyo-transport.json'), 'w'), ensure_ascii=False)

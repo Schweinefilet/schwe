@@ -101,7 +101,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     buildings.matrix.copy(o.matrixWorld).premultiply(new THREE.Matrix4().makeTranslation(...city.offset))
     buildings.castShadow = buildings.receiveShadow = true
     buildings.frustumCulled = false
-    // Japan marks every structure from 60 m: Tokyo's skyline past the model carries its red lights too.
+    // Use the detailed model's 60 m threshold for Tokyo's distant roof lights too.
     const peaks = [...o.geometry.userData.peaks]
     if (city.id === 'tokyo') {
       const t = new Float32Array(towersBin)
@@ -331,7 +331,6 @@ export default function RealCity({ city, weather, lite = false, still = false, o
         ? [centre[0] + city.offset[0], centre[1] + city.offset[2], beamAngle, l.night]
         : null,
       paris: city.id === 'paris',
-      cloudContrast: style.cloudContrast,
       openSky: style.openSky,
       weather: city.id !== 'new-york' ? l : null,
       clouds: FX.clouds,
