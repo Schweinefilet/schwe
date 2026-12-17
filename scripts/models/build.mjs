@@ -71,6 +71,8 @@ const toUV = ([lon, lat]) => {
 const toXZ = (u, v) => [u * sinB + v * cosB, -(u * cosB - v * sinB)]
 
 const load = async (kind) => JSON.parse(await readFile(new URL(`../../data/models/${CITY}-${kind}.json`, import.meta.url), 'utf8'))
+const relief = CITY === 'sydney' ? zlib.gunzipSync(await readFile(new URL('./sydney-relief.gz', import.meta.url))) : null
+const groundLevel = relief ? (await import('../../src/city/relief.js')).terrain(relief) : () => 0
 const [rawBuildings, rawWater, rawInfra] = await Promise.all([load('buildings'), load('water'), load('infra')])
 
 // ---------------------------------------------------------------------------------------------------
@@ -233,7 +235,11 @@ for (let i = 0; i < field.length; i++) field[i] = water[i] ? -WATER_DROP : 0
 
 // Tokyo's surveyed heights (plateau.py), for the buildings the map has none for: {id: metres}.
 const survey = CITY === 'tokyo' ? await load('plateau') : {}
-const heightOf = (b) => b.height ?? survey[b.id] ?? (b.num_floors ? b.num_floors * FLOOR_M + (b.roof_height ?? 0) : null)
+// Many of Sydney's heights are modelled estimates that contradict the same building's mapped floors (a
+// 15-storey block at 12.5 m). Under two metres a storey, over four or more, the two cannot both be true: the
+// floors were counted by a person, so they decide.
+const contradicted = (b) => CITY === 'sydney' && b.num_floors >= 4 && b.height < b.num_floors * 2
+const heightOf = (b) => (contradicted(b) ? null : b.height) ?? survey[b.id] ?? (b.num_floors ? b.num_floors * FLOOR_M + (b.roof_height ?? 0) : null)
 const known = rawBuildings.map(heightOf).filter((h) => h > 0).sort((a, b) => a - b)
 const MEDIAN = known[known.length >> 1]
 // Tokyo takes the finer grain context.mjs already uses: the median of the mapped heights in the building's
@@ -245,7 +251,7 @@ const firstXZ = (g) => {
 }
 const cellOf = (b) => firstXZ(b.geometry).map((v) => Math.floor(v / 1000)).join()
 const cellKnown = new Map()
-if (CITY === 'tokyo')
+if (CITY === 'tokyo' || CITY === 'sydney')
   for (const b of rawBuildings) {
     const h = heightOf(b)
     if (!(h > 0)) continue
@@ -271,10 +277,19 @@ const litOf = (b) => {
   return names.some((n) => FLOODLIT.has(n)) ? 0.5 : names.some((n) => UNLIT.has(n)) ? 0 : 1
 }
 
+// In Sydney the roof parts have no heights and the pylon parents include solid
+// 89 m walls across the roadway. Both renderers use the same open replacements.
+const replaced = new Set(['Sydney Opera House', 'Sydney Harbour Bridge - North Pylons', 'Sydney Harbour Bridge - South Pylons'])
+// Three canopies mapped along the podium's west wall, without heights: the median would stand brick blocks there.
+const CANOPIES = new Set(['00f82aab-8674-49a5-820b-f01120a9cb7c', '26399fc7-363b-4c29-915f-f42184c77c3e', 'a40c751d-22af-4eb4-90d8-421864a54b5a'])
 const solids = []
-let assumed = 0, local = 0, mapped = 0, surveyed = 0, floors = 0, inWater = 0
+let assumed = 0, local = 0, mapped = 0, surveyed = 0, floors = 0, inWater = 0, overruled = 0
+// Sydney: an outline whose parts all lack heights would vanish (the rule below draws its parts alone). Those
+// stand whole instead.
+const drawnParts = new Set(rawBuildings.filter((b) => b.kind === 'building_part' && heightOf(b) > 0).map((b) => b.building_id))
 for (const b of rawBuildings) {
-  if (b.kind === 'building' && b.has_parts) continue
+  if (CITY === 'sydney' && (CANOPIES.has(b.id) || replaced.has(nameById.get(b.building_id ?? b.id)))) continue
+  if (b.kind === 'building' && b.has_parts && (CITY !== 'sydney' || drawnParts.has(b.id))) continue
   let top = heightOf(b)
   if (!(top > 0)) {
     // A part without a height takes nothing from us: only whole buildings get the median.
@@ -286,7 +301,7 @@ for (const b of rawBuildings) {
   for (const poly of polygonsOf(b.geometry)) {
     const rings = prepare(poly)
     if (!rings || !onPlinth(centroid(rings[0]))) continue
-    if (CITY === 'tokyo') {
+    if (CITY === 'tokyo' || CITY === 'sydney') {
       const [u, v] = centroid(rings[0])
       if (water[Math.floor(gy(v)) * GW + Math.floor(gx(u))]) {
         inWater++
@@ -294,13 +309,18 @@ for (const b of rawBuildings) {
       }
     }
     if (!(heightOf(b) > 0)) cellMedian.has(cellOf(b)) ? local++ : assumed++
+    else if (contradicted(b)) overruled++
     else if (b.height != null) mapped++
     else if (survey[b.id]) surveyed++
     else floors++
+    const level = groundLevel(...centroid(rings[0]))
+    // Extend the foundation down the slope without tilting the roof.
+    const foot = level && !base ? rings[0].reduce((lo, p) => Math.min(lo, groundLevel(...p)), level) : level
     solids.push({
       rings,
-      base,
-      top,
+      base: base + foot,
+      top: top + level,
+      height: top,
       shape: b.roof_shape ?? 'flat',
       roofH: b.roof_height ?? null,
       direction: b.roof_direction ?? null,
@@ -586,10 +606,19 @@ for (const s of solids) addSolid(s)
 const buildingTris = idx.length / 3
 
 // Bridges: their outlines as decks. Only those over water or wider than a footbridge read at this scale.
+if (CITY === 'sydney') {
+  const heights = solids.map(s => s.height).sort((a,b) => a-b)
+  console.log('Sydney heights p10/50/90/99/max', [0.1,0.5,0.9,0.99,1].map(p => heights[Math.floor(p*(heights.length-1))]))
+  // Quay edges need a visible thickness above the water, including in plaster.
+  for (const rings of piers) {
+    if (onPlinth(centroid(rings[0]))) addSolid({ rings, base: 0, top: 1.6, shape: 'flat', seed: 0, lit: 0 })
+  }
+}
 let bridgeCount = 0
 for (const rings of bridges) {
   if (!onPlinth(centroid(rings[0]), 4) || Math.abs(signedArea(rings[0])) < 150) continue
-  addSolid({ rings, base: BRIDGE.top - BRIDGE.thick, top: BRIDGE.top, shape: 'flat', seed: 0, lit: 0 })
+  const level = groundLevel(...centroid(rings[0]))
+  addSolid({ rings, base: level + BRIDGE.top - BRIDGE.thick, top: level + BRIDGE.top, shape: 'flat', seed: 0, lit: 0 })
   bridgeCount++
 }
 
@@ -623,7 +652,7 @@ const openAo = (x, y) => {
 }
 // Tokyo's avenues, from their mapped centre lines (fetch.py). Widths by class: the extract has none.
 const road = new Uint8Array(aw * ah)
-if (CITY === 'tokyo') {
+if (CITY === 'tokyo' || CITY === 'sydney') {
   const HALF = { trunk: 13, primary: 12, secondary: 10, tertiary: 6 }
   const T = CELL * AO_STEP
   for (const s of await load('streets')) {
@@ -707,6 +736,10 @@ const prim = doc.createPrimitive().setAttribute('POSITION', position).setAttribu
 const mesh = doc.createMesh('city').addPrimitive(prim)
 doc.createScene('city').addChild(doc.createNode('city').setMesh(mesh))
 doc.getRoot().getAsset().copyright = 'Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)'
+if (relief) {
+  doc.getRoot().listScenes()[0].setExtras({ relief: relief.toString('base64') })
+  doc.getRoot().getAsset().copyright += '. Relief adapted from © State of NSW (Spatial Services), CC BY'
+}
 doc.createExtension(KHRMeshQuantization).setRequired(true)
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
 await MeshoptEncoder.ready
@@ -722,6 +755,6 @@ await writeFile(new URL(`${CITY}-ground.png`, outDir), groundPng)
 
 const mb = (n) => `${(n / 1048576).toFixed(2)} MB`
 console.log(
-  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} from PLATEAU matcher, ` : ''}${floors} from floors, ${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
+  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} from PLATEAU matcher, ` : ''}${floors} from floors, ${overruled ? `${overruled} from floors where the mapped height contradicted them, ` : ''}${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
     `${vcount} vertices, ${idx.length / 3} triangles (${buildingTris} buildings); glb ${mb(glb.length)}, ground ${aw}x${ah} ${mb(groundPng.length)}`
 )

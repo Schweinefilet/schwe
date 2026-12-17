@@ -26,6 +26,11 @@ const VIEWS = {
     wide: { at: [-1000, 150, -100], bearing: 78, elevation: 7.5, distance: 9000, fov: 7 },
     tall: { at: [-1300, 150, -100], bearing: 80, elevation: 14, distance: 10500, fov: 14 },
   },
+  sydney: {
+    tz: 'Australia/Sydney',
+    wide: { at: [-260, 50, 210], bearing: 291, elevation: 12.5, distance: 7050, fov: 6.2 },
+    tall: { at: [-183, 38, 224], bearing: 320, elevation: 17, distance: 7400, fov: 8.6 },
+  },
   tokyo: {
     tz: 'Asia/Tokyo',
     wide: { at: [100, 130, 0], bearing: 65, elevation: 12, distance: 9500, fov: 8.2 },

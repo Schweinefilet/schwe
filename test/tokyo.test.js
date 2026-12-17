@@ -184,9 +184,9 @@ test('the Asahi group stands on its mapped footprints at its real heights', () =
   assert.ok(top > 94 && top < 106, `top ${top}`)
 })
 
-test('only Tokyo takes the open sky, and its ground map marks the avenues', () => {
+test('Tokyo and Sydney take the open sky, and its ground map marks the avenues', () => {
   const source = readFileSync(new URL('../src/city/real/RealCity.jsx', import.meta.url), 'utf8')
-  assert.equal(source.match(/openSky: true/g).length, 1)
+  assert.deepEqual(source.split('\n').filter(s => s.includes('openSky: true')).map(s => s.trim().split(':')[0]).sort(), ['sydney', 'tokyo'])
   const png = read('-ground.png')
   assert.equal(png.readUInt32BE(16), 1125)
   assert.equal(png[25], 2) // RGB: occlusion, water, avenues

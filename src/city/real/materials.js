@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { NIGHTS, cityClock, patch, plasterUniforms } from '../plaster.js'
 import { CLOUDS_GLSL } from './clouds.js'
+import { wakes } from './fleet.js'
+import { SYDNEY } from './sydney.js'
 import { TOKYO } from './tokyo.js'
 import { LONDON_FACADE, LONDON_GLOW, LONDON_GROUND, LONDON_SELECT } from './london.js'
 import { NEW_YORK_GROUND, PARIS_FACADE, PARIS_GROUND } from './paris.js'
@@ -219,6 +221,7 @@ const PARIS_SELECT = /* glsl */ `
 // fragment picks its material, what follows the night's light, its ground palette, and the surroundings'
 // relief march (the slab's height and its steps: the lower the view, the longer the slant through the slab).
 const CITY_GLSL = {
+  sydney: SYDNEY,
   tokyo: TOKYO,
   'new-york': { facade: '', select: NEW_YORK_SELECT, afterNight: '', ground: NEW_YORK_GROUND, relief: ['40.0', 20] },
   paris: { facade: PARIS_FACADE, select: PARIS_SELECT, afterNight: PARIS_GLOW, ground: PARIS_GROUND, relief: ['30.0', 36] },
@@ -482,7 +485,7 @@ const groundApply = (city) => /* glsl */ `
   vec4 ctx = texture2D(uContext, cuv) * ctxWeight(cuv);
   groundMap = onTop > 0.5 ? texture2D(uGround, plinthUv).rg : vec2(0.6, ctx.r);
   vec2 cover = onTop > 0.5 ? texture2D(uCover, plinthUv).rg : vec2(ctx.b, 0.0);
-  float water = groundMap.g;
+  float water = ${city === 'sydney' ? 'onTop > 0.5 ? shoreline(groundMap.g) : groundMap.g' : 'groundMap.g'};${city === 'sydney' ? '\n  shoreN = onTop > 0.5 ? normalize(inverseTransformDirection(normalize(vNormal), viewMatrix)) : vec3(0.0, 1.0, 0.0);' : ''}
   waterF = water;
   float land = 1.0 - water;
   // Land: asphalt in the narrow streets, lighter paving where it opens out; parks (November's olive and
@@ -611,12 +614,13 @@ const groundApply = (city) => /* glsl */ `
     waterC += vec3(0.24)*wake*grain;
     waveRough += wake*0.13;
   }`}
+  ${city === 'sydney' ? SYDNEY.waves : ''}
   diffuseColor.rgb = mix(landC, waterC, water);
   roughnessFactor = mix(landR, waveRough, water);
   metalnessFactor = 0.0;
   ssrRough = roughnessFactor;
   // The surface normal: waves on the water, flat elsewhere.
-  vec3 nW = normalize(mix(onTop > 0.5 ? vec3(0.0, 1.0, 0.0) : ctxNormal, wvn, water));
+  vec3 nW = normalize(mix(onTop > 0.5 ? ${city === 'sydney' ? 'shoreN' : 'vec3(0.0, 1.0, 0.0)'} : ctxNormal, wvn, water));
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
   ${city === 'london' ? `
   if (uSsr < 0.5 && water > 0.1) {
@@ -644,11 +648,18 @@ const groundApply = (city) => /* glsl */ `
     }
     float ripple = dot(wvn.xz, right);
     float stripe = vnoise(vec2(dot(vWorld.xz - uOrigin.xz, right) / 10.0 + ripple * 14.0, dot(vWorld.xz, forward) / 96.0));
-    float sparkle = pow(stripe, 5.0) * (0.35 + 0.65 * grain);
+    float sparkle = pow(stripe, 5.0) * (0.35 + 0.65 * grain);${city === 'sydney' ? `
+    // Seen from closer and higher than the rivers are: each lamp's path is broken crosswise by the chop, and
+    // the dark stretches of the gardens' wall leave none.
+    vec2 path = vec2(dot(vWorld.xz - uOrigin.xz, right), dot(vWorld.xz - uOrigin.xz, forward));
+    float column = smoothstep(0.5, 0.8, vnoise(vec2(path.x / 15.0 + ripple * 9.0, path.y / 420.0)));
+    float crest = smoothstep(0.5, 0.82, vnoise(vec2(path.x / 9.0, path.y / 2.6 + uTime * 0.5) + ripple * 12.0));
+    sparkle = 0.42 * column * crest;
+    bank *= 0.8;` : ''}
     vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
     totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
   }
-  ${city === 'tokyo' ? TOKYO.reflection : city === 'new-york' ? '' : `
+  ${city === 'sydney' ? SYDNEY.reflection : city === 'tokyo' ? TOKYO.reflection : city === 'new-york' ? '' : `
   // The silhouette of each illuminated span breaks into individual streaks.
   // Use the bridge axis in local space, including when SSR is disabled.
   if (water>0.1 && uNight>0.004) {
@@ -710,7 +721,7 @@ const groundSsr = (city) => /* glsl */ `
     // Night highlights are narrow. Give the resolved waves a second, less
     // scattered ray so the bright windows leave broken streaks along the shore.
     radiance = mix(radiance, hit.rgb, hit.a);
-    if (waterF > 0.5 && uNight > 0.01) {
+    if (waterF > 0.5 && uNight > 0.01 ${city === 'sydney' ? '&& uSsr > 0.9' : ''}) {
       vec4 nearMirror = ssr(Pv, reflect(-Vv, normal), xi.y);
       radiance += nearMirror.rgb * nearMirror.a * uNight * 1.5;
     }
@@ -723,6 +734,7 @@ export function realGroundMaterial(ground, cover, context, { id, halfLength, hal
   m.userData.uniforms = {
     uGround: { value: ground },
     uCover: { value: cover },
+    ...(id === 'sydney' ? { uWakes: { value: wakes } } : {}),
     uContext: { value: context.texture },
     uCtxBox: { value: new THREE.Vector4(context.box.x0, context.box.x1, context.box.z0, context.box.z1) },
     uHalf: { value: new THREE.Vector2(halfLength, halfWidth) },

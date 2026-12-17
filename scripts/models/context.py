@@ -31,7 +31,7 @@ args = ap.parse_args()
 # Paris: from over Saint-Cloud east-north-east past the Eiffel Tower to Montreuil (cities.js).
 # London: from over Putney east-north-east to the Isle of Dogs (the wide view) and from over Greenwich west
 # (the tall one).
-BOXES = {'new-york': (-74.13, 40.62, -73.84, 40.87), 'paris': (2.17, 48.80, 2.53, 48.95), 'tokyo': (139.73, 35.63, 140.005, 35.80), 'london': (-0.28, 51.46, 0.13, 51.61)}
+BOXES = {'sydney': (151.03, -33.96, 151.29, -33.70), 'new-york': (-74.13, 40.62, -73.84, 40.87), 'paris': (2.17, 48.80, 2.53, 48.95), 'tokyo': (139.73, 35.63, 140.005, 35.80), 'london': (-0.28, 51.46, 0.13, 51.61)}
 xmin, ymin, xmax, ymax = BOXES[args.city]
 
 con = duckdb.connect()
@@ -49,6 +49,7 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
+order = ' ORDER BY id' if args.city == 'sydney' else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 polys = "ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"
 out = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'models')
@@ -56,20 +57,20 @@ os.makedirs(out, exist_ok=True)
 
 water = [{'subtype': s, 'class': c, 'geometry': json.loads(g)} for s, c, g in con.execute(f"""
     SELECT subtype, class, ST_AsGeoJSON(geometry) FROM read_parquet({files('base', 'water')})
-    WHERE {box} AND {polys}""").fetchall()]
+    WHERE {box} AND {polys}{order}""").fetchall()]
 json.dump(water, open(os.path.join(out, f'{args.city}-context-water.json'), 'w'))
 print(f'{args.city}: {len(water)} water polygons')
 
 green = [{'subtype': s, 'class': c, 'geometry': json.loads(g)} for s, c, g in con.execute(f"""
     SELECT subtype, class, ST_AsGeoJSON(geometry) FROM read_parquet({files('base', 'land_use')})
-    WHERE {box} AND {polys} AND (subtype IN ('park', 'golf', 'cemetery') OR class IN ('park', 'garden', 'grass', 'pitch', 'cemetery', 'golf_course', 'recreation_ground', 'playground'))""").fetchall()]
+    WHERE {box} AND {polys} AND (subtype IN ('park', 'golf', 'cemetery') OR class IN ('park', 'garden', 'grass', 'pitch', 'cemetery', 'golf_course', 'recreation_ground', 'playground')){order}""").fetchall()]
 json.dump(green, open(os.path.join(out, f'{args.city}-context-green.json'), 'w'))
 print(f'{args.city}: {len(green)} green polygons')
 
 rows = con.execute(f"""
     SELECT height, num_floors, ST_AsGeoJSON(ST_SimplifyPreserveTopology(geometry, 0.00001))
     FROM read_parquet({files('buildings', 'building')})
-    WHERE {box} AND {polys}""").fetchall()
+    WHERE {box} AND {polys}{order}""").fetchall()
 buildings = [[h, f, json.loads(g)['coordinates']] for h, f, g in rows]
 json.dump(buildings, open(os.path.join(out, f'{args.city}-context-buildings.json'), 'w'))
 print(f'{args.city}: {len(buildings)} buildings')

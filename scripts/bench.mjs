@@ -85,6 +85,7 @@ const resources = await page.evaluate(() => {
   const models = performance.getEntriesByType('resource').filter((e) => e.name.includes('/models/'))
   return {
     modelRequests: models.length,
+    transferBytes: models.reduce((n, e) => n + e.transferSize, 0),
     modelBytes: models.reduce((n, e) => n + e.decodedBodySize, 0),
     heapBytes: performance.memory?.usedJSHeapSize,
     gpuObjects: window.__real?.gl.info.memory,

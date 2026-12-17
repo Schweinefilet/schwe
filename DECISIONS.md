@@ -767,3 +767,22 @@ streets and water stay OpenStreetMap's via Overture, so the model and its surrou
 geometry. Buildings at a median fell from 71.5% to 6.9%. Use the extruded roof level, not
 `measured_height`, which is the peak of a whole complex. The near bank's real blocks hid the river
 from the portrait camera, so it rose from 190 m to 280 m. Credit it on screen while Tokyo is selected.
+
+## 2026-12-16 — Sydney from Farm Cove
+
+The [Sydney study](docs/sydney/rendering-research.md) compares views from the south-east, the north shore and the
+east. Choose the east. The sun crosses the north, so the shells are lit from there for most of the day and are
+in shade from the south-east, and only from there do the city centre, the whole Opera House and the whole arch
+stand apart in one frame. The portrait view moves south-east, where the shells and the arch stack.
+
+Draw both landmarks by hand in both modes: the map gives the Opera House's roofs no heights, and makes the
+bridge's pylons into walls across the road. Where a mapped height is under 2 m a floor, believe the floors.
+The harbour has its own water (wind lanes, three scales of chop, wakes), gated so the other cities' shaders stay as
+they were. Vessels never cast into the static shadow map. `hold` in camera.js lets one city keep its width across
+window shapes; the others do not set it.
+
+## 2026-12-16 — New South Wales contours for Sydney
+
+User's decision: allow the NSW government's elevation data if it is accessible and its licence fits. It is
+CC BY. It supplies relief only, stored as a small derived grid in the repository because the service is live.
+Credit it on screen while Sydney is selected.

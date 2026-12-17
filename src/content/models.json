@@ -44,5 +44,12 @@
     "axisBearing": 90,
     "halfLength": 2250,
     "halfWidth": 1600
+  },
+  "sydney": {
+    "name": "Sydney",
+    "center": [-33.8568, 151.2153],
+    "axisBearing": 90,
+    "halfLength": 2100,
+    "halfWidth": 2500
   }
 }

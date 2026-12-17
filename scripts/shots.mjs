@@ -50,6 +50,19 @@ export const SHOTS = [
 // is 15:10 (5.8 degrees, behind the landscape view's right shoulder: it looks east-north-east).
 export const SHOTS_BY_CITY = {
   'new-york': SHOTS,
+  sydney: [
+    { name: 'sunrise', at: '2026-12-15T18:47:00Z', wx: 'clear' },
+    { name: 'noon', at: '2026-12-16T01:00:00Z', wx: 'clear' },
+    { name: 'golden', at: '2026-12-16T08:36:00Z', wx: 'clear' },
+    { name: 'twilight', at: '2026-12-16T09:21:00Z', wx: 'clear' },
+    { name: 'night', at: '2026-12-16T11:00:00Z', wx: 'clear' },
+    { name: 'overcast', at: '2026-12-16T01:00:00Z', wx: 'overcast' },
+    { name: 'rain', at: '2026-12-16T03:00:00Z', wx: 'rain' },
+    { name: 'night-rain', at: '2026-12-16T11:00:00Z', wx: 'rain' },
+    { name: 'fog', at: '2026-12-15T20:00:00Z', wx: 'fog' },
+    { name: 'snow', at: '2026-12-16T01:00:00Z', wx: 'snow' },
+    { name: 'winter', at: '2026-06-21T02:00:00Z', wx: 'clear' },
+  ],
   tokyo: [
     { name: 'sunrise', at: '2026-11-21T21:25:00Z', wx: 'clear' },
     { name: 'noon', at: '2026-11-22T03:00:00Z', wx: 'clear' },
@@ -125,12 +138,12 @@ function forecast(at, wx, offset, zone) {
     hourly: { time: hours, temperature_2m: curve(c.temperature_2m), apparent_temperature: curve(c.apparent_temperature), precipitation_probability: hours.map(() => (c.rain ? 90 : 0)), precipitation: hours.map(() => c.rain * 4), cloud_cover: hours.map(() => c.cloud_cover), relative_humidity_2m: hours.map(() => c.relative_humidity_2m), wind_speed_10m: hours.map(() => c.wind_speed_10m) },
     daily: { time: days, weather_code: days.map(() => c.weather_code), temperature_2m_max: days.map(() => 11), temperature_2m_min: days.map(() => 3), sunrise: days.map((d) => `${d}T06:50`), sunset: days.map((d) => `${d}T16:31`), daylight_duration: days.map(() => 34500), precipitation_sum: days.map(() => (c.rain ? 9 : 0)), precipitation_probability_max: days.map(() => (c.rain ? 90 : 0)), uv_index_max: days.map(() => 2), wind_speed_10m_max: days.map(() => 25) },
   }
-  if (zone === 'JST') {
+  if (zone === 'JST' || zone === 'AEST' || zone === 'AEDT') {
     const clock = local(t).slice(11)
-    const solar = days.map((d) => getTimes(new Date(d + 'T03:00Z'), 35.71, 139.803))
-    const jst = (d) => local(new Date(+d + 9 * 3600e3))
-    one.daily.sunrise = solar.map((s) => jst(s.sunrise))
-    one.daily.sunset = solar.map((s) => jst(s.sunset))
+    const solar = days.map((d) => getTimes(new Date(d + 'T03:00Z'), ...(zone === 'JST' ? [35.71, 139.803] : [-33.8568, 151.2153])))
+    const zoned = (d) => local(new Date(+d + offset * 3600e3))
+    one.daily.sunrise = solar.map((s) => zoned(s.sunrise))
+    one.daily.sunset = solar.map((s) => zoned(s.sunset))
     one.daily.daylight_duration = solar.map((s) => Math.round((s.sunset - s.sunrise) / 1000))
     one.current.is_day = Number(clock >= one.daily.sunrise[0].slice(11) && clock < one.daily.sunset[0].slice(11))
   }
@@ -157,9 +170,11 @@ export async function fixClock(page, at) {
 
 // Answers Open-Meteo's two requests with the fixture for this moment and weather.
 export async function fixtureRoutes(page, at, wx) {
+  const sydney = new Intl.DateTimeFormat('en-AU', {timeZone: 'Australia/Sydney', timeZoneName: 'shortOffset'}).formatToParts(new Date(at))
+  const offset = Number(sydney.find(p => p.type === 'timeZoneName').value.slice(3))
   const headers = { 'access-control-allow-origin': '*' }
-  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}, { current: { us_aqi: 32, pm2_5: 6 } }], headers }))
-  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET'), forecast(at, wx, 9, 'JST')], headers }))
+  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}, { current: { us_aqi: 32, pm2_5: 6 } }, { current: { us_aqi: 28, pm2_5: 5 } }], headers }))
+  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET'), forecast(at, wx, 9, 'JST'), forecast(at, wx, offset, offset === 11 ? 'AEDT' : 'AEST')], headers }))
 }
 
 async function main() {
