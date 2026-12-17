@@ -9,6 +9,13 @@ export const FRAMES = {
     wide: { at: [-435, 155, -855], bearing: 37, elevation: 8.2, distance: 13900, fov: 7.8 },
     tall: { at: [25, 35, -50], bearing: 30, elevation: 13, distance: 15000, fov: 12.5 },
   },
+  sydney: {
+    wide: { at: [-5, 44, 78], bearing: 279, elevation: 5.2, distance: 620, fov: 43.5 },
+    tall: { at: [-10, 66, 50], bearing: 314, elevation: 10, distance: 800, fov: 57 },
+    // The arch spans the width, so a squarer window than the wide view's opens the lens rather than cutting off
+    // a pylon, and a squarer one than a phone's closes it rather than adding empty water.
+    hold: 1.7,
+  },
   london: {
     wide: { at: [-1295, 51, -642], bearing: 45, elevation: 4.9, distance: 1510, fov: 18.8 },
     tall: { at: [-1432, 49, -660], bearing: 39, elevation: 6.7, distance: 1480, fov: 21 },
@@ -27,7 +34,7 @@ export const FRAMES = {
 }
 
 export function framing(id, aspect) {
-  const { tall, wide } = FRAMES[id]
+  const { tall, wide, hold = 0 } = FRAMES[id]
   const x = Math.max(0, Math.min(1, (aspect - 0.63) / 0.94))
   const t = x * x * (3 - 2 * x)
   const mix = (a, b) => a + (b - a) * t
@@ -36,6 +43,6 @@ export function framing(id, aspect) {
     bearing: mix(tall.bearing, wide.bearing),
     elevation: mix(tall.elevation, wide.elevation),
     distance: mix(tall.distance, wide.distance),
-    fov: mix(tall.fov, wide.fov) * Math.min(1.17, Math.max(1, 0.46 / aspect)),
+    fov: mix(tall.fov, wide.fov) * Math.min(1.17, Math.max(1, 0.46 / aspect)) * (hold ? mix(Math.min(1, 0.47 / aspect) ** 0.62, Math.max(1, hold / aspect) ** 0.9) : 1),
   }
 }

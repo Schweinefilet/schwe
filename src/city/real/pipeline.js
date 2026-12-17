@@ -167,6 +167,8 @@ const AP_FRAG = /* glsl */ `
       vec3 wp = (uViewInv * vec4(P, 1.0)).xyz;
       vec3 rd = (wp - ro) / dist;
       float t0 = rd.y < 0.0 ? max(0.0, (SLAB - ro.y) / rd.y) : dist;
+      // From the harbour the lens is below the towers' tops: the air in their shade is in front of them too.
+      if (uCoastal > 0.5 && rd.y >= 0.0 && ro.y < SLAB) t0 = 0.0;
       if (t0 < dist) {
         float ct = dot(rd, uSunDirW);
         float pr = 3.0 / (16.0 * G_PI) * (1.0 + ct * ct);
@@ -382,10 +384,11 @@ const HALTON = (i, b) => {
 }
 
 export class Pipeline {
-  constructor(renderer, atmosphere, { taa = true, bloom = true, ssr = true } = {}) {
+  constructor(renderer, atmosphere, { taa = true, bloom = true, ssr = true, smallReflection = false } = {}) {
     this.renderer = renderer
     this.atmosphere = atmosphere
     this.ssr = ssr
+    this.reflectionScale = smallReflection ? 0.5 : 1
     this.taa = taa
     this.bloomOn = bloom
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -403,6 +406,7 @@ export class Pipeline {
       tTransmit: { value: atmosphere.apTransmit.texture },
       uSunE: { value: 1 },
       uOpenSky: { value: 0 },
+      uCoastal: { value: 0 },
       uWeather: { value: new THREE.Vector4() },
       uBeacon: { value: new THREE.Vector4() },
       uTrueSun: { value: new THREE.Vector3() },
@@ -458,7 +462,7 @@ export class Pipeline {
     this.size.set(w, h)
     const depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType)
     this.sceneRT = this.target(w, h, { depthBuffer: true, depthTexture, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
-    this.buildRT = this.ssr ? this.target(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null
+    this.buildRT = this.ssr ? this.target(Math.ceil(w * this.reflectionScale), Math.ceil(h * this.reflectionScale), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null
     this.apRT = this.target(w, h)
     this.hist = [this.target(w, h), this.target(w, h)]
     this.downs = []
@@ -540,6 +544,7 @@ export class Pipeline {
     else ap.uBeacon.value.w = 0
     if (l) {
       ap.uOpenSky.value = look.openSky ? 1 : 0
+      ap.uCoastal.value = look.coastal ? 1 : 0
       ap.uWeather.value.set(look.clouds ? l.cover : 0, Number(look.paris), l.alt, l.fog)
       ap.uTrueSun.value.fromArray(l.sunTrue)
       ap.uIncident.value = 1 / look.exposure

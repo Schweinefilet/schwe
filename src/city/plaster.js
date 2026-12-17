@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { NY_BUILDING_FRAG, NY_BUILDING_VERT, NY_PLINTH_FRAG } from './newYork.js'
 import { LONDON_FRAG, LONDON_PLINTH } from './london.js'
+import { SYDNEY_FRAG, SYDNEY_PLINTH } from './sydney.js'
 import { TOKYO_FRAG, TOKYO_PLINTH } from './tokyo.js'
 import { PARIS_FRAG, PARIS_PLINTH } from './paris.js'
 import { KIT_BEGIN, KIT_VERT } from './nightKit.js'
@@ -25,7 +26,7 @@ export const plasterUniforms = {
 // Each city's clock (Stage.jsx sets them): its local hour (the Empire State goes dark at 2 am, the Eiffel
 // Tower at 23:45, at 1 am in summer), its month, and which night it is, as a day number that turns at noon (the colours of New York's LED
 // crowns and of the London Eye).
-export const cityClock = Object.fromEntries(['new-york', 'london', 'paris', 'tokyo'].map((id) => [id, { uHour: { value: 20 }, uDay: { value: 0 }, uMonth: { value: 1 } }]))
+export const cityClock = Object.fromEntries(['new-york', 'london', 'paris', 'tokyo', 'sydney'].map((id) => [id, { uHour: { value: 20 }, uDay: { value: 0 }, uMonth: { value: 1 } }]))
 
 // Each city's night: its vertex and fragment code, how the vertex shader reads its attributes, what the
 // buildings' emissive adds, the colour of the light at the foot of the walls, and the plinth's code and
@@ -73,6 +74,16 @@ export const NIGHTS = {
     ground: /* glsl */ `
       if (uNight > 0.004 && onTop * (1.0 - water) > 0.01) totalEmissiveRadiance += uNight * onTop * (1.0 - water) * parisGround(vModel.xz, groundMap.r);
     `,
+  },
+  sydney: {
+    plain: 'CITY_PLAIN',
+    vert: KIT_VERT,
+    begin: KIT_BEGIN,
+    frag: SYDNEY_FRAG,
+    night: 'sydneyNight(nWorld)',
+    street: '(vModel.y < 60.0 ? quayStreet(vModel.xz - uOrigin.xz) : vec3(0.0))',
+    plinth: SYDNEY_PLINTH,
+    ground: 'if (uNight > 0.004) totalEmissiveRadiance += uNight * onTop * (1.0 - water) * sydneyGround(vModel.xz, groundMap.r);',
   },
   tokyo: {
     plain: 'CITY_PLAIN',

@@ -4,6 +4,7 @@
 import { CLOUDS_GLSL } from './clouds.js'
 
 export const HORIZON = /* glsl */ `
+  uniform float uCoastal;
   uniform float uOpenSky; // 1: Tokyo, whose tower stands in a tall field of sky
   uniform vec4 uWeather; // cover, Paris, solar altitude (degrees), fog
   uniform vec3 uTrueSun;
@@ -82,6 +83,12 @@ export const HORIZON = /* glsl */ `
     horizon = mix(horizon,mix(vec3(1.65,0.74,0.37),vec3(0.98,0.63,0.62),opposite), sunset*(1.0-storm)*mix(0.78,0.6,opposite));
     high = mix(vec3(0.025,0.075,0.22), high, day);
     horizon *= 0.53+0.47*day;
+    if (uCoastal>0.5) {
+      float clear = day*(1.-storm)*(1.-sunset);
+      rise = mix(rise,1.-exp(-height*30.),clear);
+      horizon *= mix(vec3(1.),vec3(0.69,0.87,1.08),clear);
+      high *= mix(vec3(1.),vec3(0.78,1.16,1.32),clear);
+    }
     vec3 sky = mix(horizon, high, rise);
     float dark = 1.0-smoothstep(-9.0,-4.0,uWeather.z);
     vec3 nightAir = vec3(0.038,0.052,0.082);

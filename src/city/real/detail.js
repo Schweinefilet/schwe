@@ -1,3 +1,6 @@
+import { harbourLife } from './harbour.js'
+import { opera } from './opera.js'
+import { harbourBridge } from './harbourBridge.js'
 import { realUniforms } from './materials.js'
 import { apartments, asahi, sumida } from './sumida.js'
 import { skytree, SKYTREE } from './skytree.js'
@@ -163,6 +166,7 @@ function canopy(cover, ground, city, lite) {
       const u = (((i + rand()) / w) * 2 - 1) * city.halfLength
       const v = (((j + rand()) / h) * 2 - 1) * city.halfWidth
       const width = 5 + rand() * 8
+      if(city.id === 'sydney' && Math.abs(u)<78 && Math.abs(v)<134) continue
       trees.push({
         x: u * sin + v * cos,
         z: -u * cos + v * sin,
@@ -171,7 +175,7 @@ function canopy(cover, ground, city, lite) {
         width,
         depth: width * (0.75 + rand() * 0.5),
         height: width * (0.72 + rand() * 0.55),
-        shade: rand() > 0.68 ? 0x50482d : 0x31422b,
+        shade: city.id === 'sydney' ? [0x395733,0x2c4a36,0x536534,0x344c29][Math.floor(rand()*4)] : rand() > 0.68 ? 0x50482d : 0x31422b,
       })
     }
   }
@@ -239,7 +243,7 @@ function instances(geometry, items, leaves = false) {
   return mesh
 }
 
-export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {}) {
+export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {}, height = null) {
   const { texture, fittings, ridges } = roofField(mesh, city.id)
   const group = new THREE.Group()
   group.position.set(...city.offset)
@@ -255,6 +259,12 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
   }
   group.add(instances(new THREE.BoxGeometry(), lite ? fittings.filter((p) => p.width > 5) : fittings))
   const trees = canopy(cover, ground, city, lite)
+  if (city.id === 'sydney') {
+    const kit = workshop()
+    opera(kit, lite)
+    harbourBridge(kit, lite)
+    kit.build(group)
+  }
   if (city.id === 'tokyo') {
     const kit = workshop({ tokyo: true, landmark: true })
     skytree(kit)
@@ -299,12 +309,13 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     roofscape(mesh, banks, city.id, lite)
     banks.build(group)
   }
+  if (height) for (const tree of trees) tree.y += height(tree.x, tree.z)
   const leaves = city.id !== 'new-york'
   if (leaves) {
     const count = trees.length
     for (let j = 0; j < count; ++j) {
       const t = trees[j]
-      if (t.x > -800 || t.width < 7) continue
+      if ((city.id === 'sydney' ? Math.hypot(t.x,t.z)>1400 : t.x > -800) || t.width < 7) continue
       for (let i = 0; i < (lite ? 2 : 4); i++) {
         const a = t.angle + i * 1.57
         trees.push({
@@ -320,5 +331,5 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     }
   }
   group.add(instances(new THREE.IcosahedronGeometry(0.5, lite ? 0 : 1), trees, leaves))
-  return { group, texture }
+  return { group, texture, update: city.id === 'sydney' ? harbourLife(group) : null }
 }

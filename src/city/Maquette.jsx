@@ -1,3 +1,5 @@
+import { opera } from './real/opera.js'
+import { harbourBridge } from './real/harbourBridge.js'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
@@ -8,6 +10,8 @@ import { londonTops } from './london.js'
 import { cityGeometry, workshop } from './real/architecture.js'
 import { skytree } from './real/skytree.js'
 import { asahi } from './real/sumida.js'
+import { elevation, harbourGround } from './real/terrain.js'
+import { sydneyTops } from './sydney.js'
 import { tokyoTops } from './tokyo.js'
 import { parisTops } from './paris.js'
 import { obstructionLights, splitByFlags } from './solids.js'
@@ -18,7 +22,7 @@ import { obstructionLights, splitByFlags } from './solids.js'
 export const PLINTH_DEPTH = 130 // the slab's thickness in the model's metres: about 3 cm at 1:5000
 
 // What each city's night needs to know about its buildings (solids.js), worked out once at load.
-const TOPS = { 'new-york': newYorkTops, london: londonTops, paris: parisTops, tokyo: tokyoTops }
+const TOPS = { 'new-york': newYorkTops, london: londonTops, paris: parisTops, tokyo: tokyoTops, sydney: sydneyTops }
 
 // The file's one mesh, kept under its own node: its positions are quantized, and the node's transform
 // is what turns them back into metres. Its attributes are set up once (the photoreal New York shares it).
@@ -58,9 +62,18 @@ export default function Maquette({ city, onReady }) {
     const buildings = buildingMaterial(city.id, city.offset)
     const src = prepareModel(scene, city)
     const tokyo = city.id === 'tokyo'
-    const o = tokyo ? src.clone() : src
+    const sydney = city.id === 'sydney'
+    const o = tokyo || sydney ? src.clone() : src
     const lights = obstructionLights(o.geometry.userData.peaks, plasterUniforms)
     let group
+    if (sydney) {
+      group = new THREE.Group()
+      group.add(o)
+      const kit = workshop({ plaster: true })
+      opera(kit, false)
+      harbourBridge(kit, false)
+      kit.build(group)
+    }
     if (tokyo) {
       group = new THREE.Group()
       o.geometry = cityGeometry(src, city, map.image)
@@ -81,10 +94,10 @@ export default function Maquette({ city, onReady }) {
   }, [scene, city, map])
 
   useEffect(() => () => {
-    if (city.id !== 'tokyo') return
+    if (city.id !== 'tokyo' && city.id !== 'sydney') return
     for (const part of model.children) {
       if (part.isInstancedMesh) part.dispose()
-      part.geometry.dispose()
+      if (part.isInstancedMesh || part.geometry.userData.ownsIndex) part.geometry.dispose()
       for (const material of [part.material].flat()) material.dispose()
     }
     lights.material.dispose()
@@ -118,13 +131,15 @@ export default function Maquette({ city, onReady }) {
     mesh.current.frustumCulled = frames.current > 3
   })
 
+  const relief = useMemo(() => city.id === 'sydney' ? harbourGround(elevation(scene), PLINTH_DEPTH) : null, [city, scene])
+  useEffect(() => () => relief?.dispose(), [relief])
   const turn = Math.PI / 2 - (city.axisBearing * Math.PI) / 180
   return (
     <group position={city.offset}>
       <primitive object={model} />
       {lights && <primitive object={lights} />}
       <mesh rotation-y={turn} position-y={-PLINTH_DEPTH / 2} material={plinth} castShadow receiveShadow>
-        <boxGeometry args={[city.halfLength * 2, PLINTH_DEPTH, city.halfWidth * 2]} />
+        {relief ? <primitive object={relief} attach="geometry" /> : <boxGeometry args={[city.halfLength * 2, PLINTH_DEPTH, city.halfWidth * 2]} />}
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={-PLINTH_DEPTH} material={floor} receiveShadow>
         <circleGeometry args={[radius, 64]} />

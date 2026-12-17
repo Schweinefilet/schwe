@@ -57,13 +57,14 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
+order = ' ORDER BY id' if args.city == 'sydney' else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 out = os.path.join(here, '..', '..', 'data', 'models')
 os.makedirs(out, exist_ok=True)
 
 
 def rows(sql):
-    cur = con.execute(sql)
+    cur = con.execute(sql + (order if "ORDER BY" not in sql else ""))
     cols = [d[0] for d in cur.description]
     for r in cur.fetchall():
         d = dict(zip(cols, r))
@@ -99,7 +100,7 @@ if not args.streets:
 
 # Tokyo's avenues, expressways and railways as centre lines: the streets go into the ground map and the
 # context file (build.mjs, context.mjs), the railways guided the viaducts in src/city/real/sumida.js.
-if args.city == 'tokyo':
+if args.city in ('tokyo', 'sydney'):
     # Parallel scans can return road segments in a different order. The join in streets.mjs
     # grows each road from its first segment and the renderer seeds lamps by road index.
     segments = list(rows(f"""
@@ -108,6 +109,6 @@ if args.city == 'tokyo':
         WHERE {box} AND (class IN ('motorway', 'primary', 'trunk', 'secondary', 'tertiary') OR subtype = 'rail')
         ORDER BY filename, file_row_number"""))
     streets = [s for s in segments if s['subtype'] == 'road']
-    json.dump(streets, open(os.path.join(out, 'tokyo-streets.json'), 'w'), ensure_ascii=False)
-    json.dump([s for s in segments if s['subtype'] == 'rail'], open(os.path.join(out, 'tokyo-transport.json'), 'w'), ensure_ascii=False)
+    json.dump(streets, open(os.path.join(out, f'{args.city}-streets.json'), 'w'), ensure_ascii=False)
+    json.dump([s for s in segments if s['subtype'] == 'rail'], open(os.path.join(out, f'{args.city}-transport.json'), 'w'), ensure_ascii=False)
     print(len(streets), 'road segments,', len(segments) - len(streets), 'rail')

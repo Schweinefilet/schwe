@@ -1,3 +1,4 @@
+import { shellMaterial } from './opera.js'
 import { EYE_LIGHT } from './london.js'
 import { realUniforms } from './materials.js'
 import * as THREE from 'three'
@@ -85,6 +86,9 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
               : new THREE.BoxGeometry()
       geometry.setAttribute('lamp', new THREE.InstancedBufferAttribute(new Float32Array(batch.lights), 3))
       const m = new THREE.MeshStandardMaterial(FINISH[batch.surface])
+      const { surface: shell } = geometry.userData
+      // The shadow map draws each shell's far skin, a lid's thickness behind the lit one, so none shades itself.
+      if (shell) Object.assign(m, { side: THREE.DoubleSide, shadowSide: THREE.BackSide })
       m.userData.sun = { value: 1 }
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uNight = plasterUniforms.uNight
@@ -151,8 +155,9 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
                 : ''
             }`,
           )
+        if (shell) shellMaterial(shader, shell, plaster)
       }
-      m.customProgramCacheKey = () => (tokyo ? 'tokyo-' + plaster + '-' + landmark : tower ? 'ironwork' : 'architecture')
+      m.customProgramCacheKey = () => shell ? 'shell-' + shell + plaster : (tokyo ? 'tokyo-' + plaster + '-' + landmark : tower ? 'ironwork' : 'architecture')
       const mesh = new THREE.InstancedMesh(geometry, m, batch.colours.length / 3)
       mesh.instanceMatrix.array.set(batch.matrices)
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(batch.colours), 3)
@@ -167,7 +172,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
 // buffers with the studio and retain the plain / landmark material split.
 export function cityGeometry(mesh, { id, halfLength, halfWidth }, image) {
   const src = mesh.geometry
-  if (id === 'new-york') return src
+  if (id === 'new-york' || id === 'sydney') return src
   const canvas = document.createElement('canvas')
   const w = (canvas.width = image.width),
     h = (canvas.height = image.height)

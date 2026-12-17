@@ -52,13 +52,14 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
+order = ' ORDER BY id' if args.city == 'sydney' else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 polys = "ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"
 
 
 def rows(sql, kind_of):
     out = []
-    for subtype, cls, geometry in con.execute(sql).fetchall():
+    for subtype, cls, geometry in con.execute(sql + order).fetchall():
         kind = kind_of(subtype, cls)
         if kind:
             out.append({'kind': kind, 'subtype': subtype, 'class': cls, 'geometry': json.loads(geometry)})
