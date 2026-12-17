@@ -122,18 +122,44 @@ const result = await page.evaluate(async (seconds) => {
   return { renderer, dpr, size: [canvas.width, canvas.height], frames: frames.slice(1), work }
 }, SECONDS)
 
+// Count the actual submissions after timing. Three resets info.render
+// between passes, which would otherwise report only the final screen quad.
+const submissions = await page.evaluate(async () => {
+  const gl = document.querySelector('canvas').getContext('webgl2')
+  const frames = []
+  let calls = 0, triangles = 0
+  for (const op of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']) {
+    const draw = gl[op].bind(gl)
+    gl[op] = (...args) => {
+      calls++
+      if (args[0] === gl.TRIANGLES) {
+        const count = args[op.includes('Arrays') ? 2 : 1]
+        triangles += count / 3 * (op.includes('Instanced') ? args.at(-1) : 1)
+      }
+      draw(...args)
+    }
+  }
+  for (let i = 0; i < 12; i++) {
+    await new Promise(requestAnimationFrame)
+    if (i) frames.push({ calls, triangles })
+    calls = triangles = 0
+  }
+  return frames.sort((a,b) => a.calls - b.calls)[5]
+})
 const med = median(result.work)
 console.log(JSON.stringify({
   city: CITY,
   shot: SHOT.name,
   url: page.url(),
   ...resources,
+  ...submissions,
   renderer: result.renderer,
   software: /swiftshader|llvmpipe|software/i.test(result.renderer),
   canvas: result.size,
   frames: result.work.length,
   medianMs: +med.toFixed(2),
   p90Ms: +pct(result.work, 0.9).toFixed(2),
+  p99Ms: +pct(result.work, 0.99).toFixed(2),
   medianFps: +(1000 / med).toFixed(1),
   intervalMedianMs: +median(result.frames).toFixed(2),
   consoleErrors: errors,

@@ -25,7 +25,7 @@ export const towerPower = { value: 0 }
 // Architectural pieces in local metres. One draw per primitive, with independently
 // coloured day materials and night illumination. The meshes participate in both
 // shadow and reflection passes. Width, height and depth are full extents.
-export function workshop({ tower = false, tokyo = false, plaster = false, landmark = false } = {}) {
+export function workshop({ tower = false, tokyo = false, plaster = false, landmark = false, custom = null } = {}) {
   const batches = new Map()
   const pose = new THREE.Object3D()
   const up = new THREE.Vector3(0, 1, 0)
@@ -73,7 +73,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
   function build(group) {
     for (const batch of batches.values()) {
       const { shape } = batch
-      const geometry = solids.has(shape)
+      const geometry = custom?.shapes[shape] ? custom.shapes[shape]() : solids.has(shape)
         ? solids.get(shape)
         : shape === 'gem'
           ? facet(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4))
@@ -155,9 +155,10 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
                 : ''
             }`,
           )
+        custom?.shade(shader, shape, plaster)
         if (shell) shellMaterial(shader, shell, plaster)
       }
-      m.customProgramCacheKey = () => shell ? 'shell-' + shell + plaster : (tokyo ? 'tokyo-' + plaster + '-' + landmark : tower ? 'ironwork' : 'architecture')
+      m.customProgramCacheKey = () => custom ? custom.key + shape + plaster : shell ? 'shell-' + shell + plaster : (tokyo ? 'tokyo-' + plaster + '-' + landmark : tower ? 'ironwork' : 'architecture')
       const mesh = new THREE.InstancedMesh(geometry, m, batch.colours.length / 3)
       mesh.instanceMatrix.array.set(batch.matrices)
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(batch.colours), 3)
@@ -172,7 +173,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
 // buffers with the studio and retain the plain / landmark material split.
 export function cityGeometry(mesh, { id, halfLength, halfWidth }, image) {
   const src = mesh.geometry
-  if (id === 'new-york' || id === 'sydney') return src
+  if (id === 'new-york' || id === 'sydney' || id === 'mecca') return src
   const canvas = document.createElement('canvas')
   const w = (canvas.width = image.width),
     h = (canvas.height = image.height)

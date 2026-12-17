@@ -78,7 +78,7 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
       </nav>
 
       {/* On a phone the names alone: the line has to clear the cities under it. */}
-      <p className={selected === 'tokyo' ? 'credit credit--tokyo' : selected === 'sydney' ? 'credit credit--sydney' : 'credit'} inert={open}>
+      <p className={selected === 'tokyo' ? 'credit credit--tokyo' : selected === 'mecca' ? 'credit credit--mecca' : selected === 'sydney' ? 'credit credit--sydney' : 'credit'} inert={open}>
         ©{' '}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           OpenStreetMap
@@ -87,6 +87,9 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
         <a href="https://overturemaps.org" target="_blank" rel="noreferrer">
           Overture Maps
         </a>
+        {selected === 'mecca' && (
+          <>, <a href="/mecca-terrain.txt" target="_blank" rel="noreferrer">Copernicus DEM</a></>
+        )}
         {selected === 'sydney' && (
           <>, <a href="https://data.nsw.gov.au/data/dataset/nsw-foundation-spatial-data-framework-elevation-and-depth-nsw-contours" target="_blank" rel="noreferrer" title="Relief adapted from © State of New South Wales (Spatial Services), CC BY">NSW Spatial Services</a></>
         )}

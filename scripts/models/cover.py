@@ -52,7 +52,7 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
-order = ' ORDER BY id' if args.city == 'sydney' else ''
+order = ' ORDER BY id' if args.city in ('sydney', 'mecca') else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 polys = "ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"
 

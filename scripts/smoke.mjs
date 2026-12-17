@@ -119,6 +119,22 @@ async function layout(page, width, height, name = 'New York') {
     return errors
   })
   assert.deepEqual(faults, [], 'overlap or overflow at ' + width + ' ' + JSON.stringify(faults))
+  if (name==='Mecca') {
+    const rects=await page.evaluate(()=>['.wordmark','.credit','.cities','.wx-corner','.wx-more'].map(s=>document.querySelector(s).getBoundingClientRect().toJSON()))
+    const {at,bearing,elevation,distance,fov}=framing('mecca',width/height)
+    for(const yaw of [-1.65,1.65]) {
+      const camera=new PerspectiveCamera(fov,width/height,35,120000)
+      const focus=new Vector3(at[0],at[1],-at[2])
+      camera.position.setFromSphericalCoords(distance,MathUtils.degToRad(90-elevation),-MathUtils.degToRad(bearing+yaw)).add(focus)
+      camera.lookAt(focus)
+      camera.updateMatrixWorld()
+      for(const [label,point] of [['Kaaba',[-1.8,0,-2.9]],['spire',[-68,601,482]],['clock',[-68,469,460]]]){
+        const p=new Vector3(...point).project(camera)
+        const x=width*(1+p.x)/2,y=height*(1-p.y)/2
+        assert.ok(!rects.some(r=>r.left<x+4&&r.right>x-4&&r.top<y+4&&r.bottom>y-4),label+' at '+width+' '+x+','+y)
+      }
+    }
+  }
   if (name === 'Tokyo') await checkTokyoCredit(page, width, height)
   if (name === 'Sydney') await checkHarbourClear(page, width, height)
   await page.locator('.wx-more').click()
@@ -150,11 +166,16 @@ try {
   for (const size of [[1280, 800], [1024, 680], [768, 1024], [390, 844], [320, 568], [844, 390]]) await layout(page, ...size)
   await page.setViewportSize({ width: 1280, height: 800 })
   const memory = []
-  const order = ['London','Paris','Tokyo','Sydney']
+  const order = ['London','Paris','Tokyo','Sydney','Mecca']
+  const meccaMemory = []
   const sydneyMemory = []
   for (let i = 0; i < 3; i++) {
     for (const name of [...(i%2 ? [...order].reverse() : order), 'New York']) {
       await select(page, name)
+      if (name === 'Mecca') {
+        await page.waitForTimeout(550)
+        meccaMemory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory })))
+      }
       if (name === 'Sydney') {
         await page.waitForTimeout(550)
         sydneyMemory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory, heapBytes: performance.memory?.usedJSHeapSize })))
@@ -163,9 +184,15 @@ try {
     await page.waitForTimeout(550)
     memory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory, heapBytes: performance.memory?.usedJSHeapSize })))
   }
-  console.log('After 5, 10 and 15 switches', memory, 'Sydney', sydneyMemory)
+  console.log('After 6, 12 and 18 switches', memory, 'Sydney', sydneyMemory, 'Mecca', meccaMemory)
+  for (const key of ['textures','geometries']) if (meccaMemory[0][key]) assert.ok(meccaMemory[2][key] <= meccaMemory[0][key]+1,key)
   for (const key of ['textures', 'geometries']) if (sydneyMemory[0][key]) assert.ok(sydneyMemory[2][key] <= sydneyMemory[0][key]+1,key)
   for (const key of ['textures', 'geometries']) if (memory[0][key]) assert.ok(memory[2][key] <= memory[0][key] + 1, key)
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(() => location.hash === '#mecca' && !document.querySelector('.is-veiled'))
+  assert.match(await page.locator('.city-type__meta').textContent(), /20:00/)
+  assert.equal(await page.getByText('Copernicus DEM').count(),1)
+  for (const size of [[320,568],[360,740],[375,667],[390,844],[430,932],[480,620],[540,320],[568,320],[667,375],[844,390],[768,1024],[930,760],[931,750],[1024,768],[1180,820],[1280,720],[1440,900],[1920,1080]]) await layout(page,...size,'Mecca')
   await page.keyboard.press('ArrowLeft')
   await page.waitForFunction(() => location.hash === '#sydney' && !document.querySelector('.is-veiled'))
   for (const size of [[320,568],[360,740],[375,667],[390,844],[430,932],[480,620],[540,320],[568,320],[667,375],[844,390],[768,1024],[930,760],[931,750],[1024,768],[1180,820],[1280,720],[1440,900],[1920,1080]]) await layout(page,...size,'Sydney')
@@ -174,6 +201,8 @@ try {
   for (const size of [[320, 568], [360, 740], [390, 844], [540, 320], [568, 320], [667, 375], [844, 390], [768, 1024], [930, 760], [931, 640], [1180, 820], [1440, 900]]) await layout(page, ...size, 'Tokyo')
   await page.keyboard.press('ArrowRight')
   await page.waitForFunction(() => location.hash === '#sydney' && !document.querySelector('.is-veiled'))
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => location.hash === '#mecca' && !document.querySelector('.is-veiled'))
   await page.keyboard.press('ArrowRight')
   await page.waitForFunction(() => location.hash === '#new-york' && !document.querySelector('.is-veiled'))
   await page.close()
@@ -195,6 +224,17 @@ try {
   await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'Tokyo' && !document.querySelector('.is-veiled'))
   await swipe(mobile, 300, 380, -165, -10)
   await mobile.waitForFunction(() => location.hash === '#sydney' && !document.querySelector('.is-veiled'))
+  await swipe(mobile,300,380,-165,-10)
+  await mobile.waitForFunction(() => location.hash === '#mecca' && !document.querySelector('.is-veiled'))
+  await mobile.locator('.wx-more').tap()
+  await mobile.waitForSelector('.wx-close:focus')
+  await swipe(mobile,170,650,0,-375)
+  await mobile.waitForFunction(() => document.querySelector('.wx-panel')?.scrollTop > 100)
+  await mobile.locator('.wx-close').tap()
+  await mobile.evaluate(() => { location.hash = '#london' })
+  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'London')
+  await mobile.goBack()
+  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'Mecca')
   // An unread forecast must be disclosed even when the sky can still render.
   await mobile.route('https://api.open-meteo.com/**', (r) => r.fulfill({
     json: [], headers: { 'access-control-allow-origin': '*' },
@@ -209,6 +249,7 @@ try {
   await select(studio, 'Paris')
   await select(studio, 'Tokyo')
   await select(studio, 'Sydney')
+  await select(studio,'Mecca')
   await studio.waitForTimeout(850)
   await studio.close()
   const travel = await open('real=0&lite=1', { motion: 'no-preference', city: 'paris' })
@@ -218,8 +259,13 @@ try {
   await select(travel, 'Sydney')
   await travel.waitForTimeout(3800)
   assert.equal(await travel.evaluate(() => location.hash), '#sydney')
+  await select(travel,'Mecca')
+  await travel.waitForTimeout(3800)
+  assert.equal(await travel.evaluate(() => location.hash), '#mecca')
+  await select(travel,'New York')
+  await travel.waitForTimeout(3800)
   await travel.close()
-  for (const city of ['tokyo', 'sydney']) {
+  for (const city of ['tokyo', 'sydney', 'mecca']) {
   const fallback = await open('lite=1', { failure: true, city })
   await fallback.waitForSelector('.no-model')
   await fallback.locator('.wx-more').click()

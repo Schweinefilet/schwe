@@ -50,6 +50,12 @@ export const SHOTS = [
 // is 15:10 (5.8 degrees, behind the landscape view's right shoulder: it looks east-north-east).
 export const SHOTS_BY_CITY = {
   'new-york': SHOTS,
+  mecca: [
+    ['sunrise','03:53'], ['morning','05:36'], ['noon','09:16'], ['afternoon','11:40'],
+    ['golden','14:14'], ['sunset','14:42'], ['twilight','15:02'], ['night','18:38'],
+    ['overcast','09:16','overcast'], ['rain','08:32','rain'], ['night-rain','18:38','heavy'],
+    ['fog','05:35','fog'], ['summer','09:24','clear','06-21'], ['summer-golden','15:28','clear','06-21'],
+  ].map(([name,time,wx='clear',day='12-17'])=>({name,at:`2026-${day}T${time}:00Z`,wx})),
   sydney: [
     { name: 'sunrise', at: '2026-12-15T18:47:00Z', wx: 'clear' },
     { name: 'noon', at: '2026-12-16T01:00:00Z', wx: 'clear' },
@@ -118,6 +124,7 @@ const CURRENT = {
   rain: { weather_code: 63, cloud_cover: 100, rain: 1.1, showers: 0, snowfall: 0, visibility: 12000, wind_speed_10m: 22, wind_direction_10m: 70, temperature_2m: 8, apparent_temperature: 4, relative_humidity_2m: 94, dew_point_2m: 7, precipitation: 1.1, pressure_msl: 1004, wind_gusts_10m: 40, uv_index: 0, is_day: 1 },
 }
 
+CURRENT.heavy = { ...CURRENT.rain, rain: 4, precipitation: 4, weather_code: 65, visibility: 3200 }
 CURRENT.snow = { ...CURRENT.overcast, weather_code: 73, snowfall: 0.6, temperature_2m: -1, apparent_temperature: -5, visibility: 5500 }
 CURRENT.fog = { ...CURRENT.overcast, weather_code: 45, relative_humidity_2m: 99, visibility: 650 }
 
@@ -140,9 +147,9 @@ function forecast(at, wx, offset, zone) {
     hourly: { time: hours, temperature_2m: curve(c.temperature_2m), apparent_temperature: curve(c.apparent_temperature), precipitation_probability: hours.map(() => (c.rain ? 90 : 0)), precipitation: hours.map(() => c.rain * 4), cloud_cover: hours.map(() => c.cloud_cover), relative_humidity_2m: hours.map(() => c.relative_humidity_2m), wind_speed_10m: hours.map(() => c.wind_speed_10m) },
     daily: { time: days, weather_code: days.map(() => c.weather_code), temperature_2m_max: days.map(() => 11), temperature_2m_min: days.map(() => 3), sunrise: days.map((d) => `${d}T06:50`), sunset: days.map((d) => `${d}T16:31`), daylight_duration: days.map(() => 34500), precipitation_sum: days.map(() => (c.rain ? 9 : 0)), precipitation_probability_max: days.map(() => (c.rain ? 90 : 0)), uv_index_max: days.map(() => 2), wind_speed_10m_max: days.map(() => 25) },
   }
-  if (zone === 'JST' || zone === 'AEST' || zone === 'AEDT') {
+  if (zone === 'AST' || zone === 'JST' || zone === 'AEST' || zone === 'AEDT') {
     const clock = local(t).slice(11)
-    const solar = days.map((d) => getTimes(new Date(d + 'T03:00Z'), ...(zone === 'JST' ? [35.71, 139.803] : [-33.8568, 151.2153])))
+    const solar = days.map((d) => getTimes(new Date(d + 'T03:00Z'), ...(zone === 'AST' ? [21.42249,39.8262] : zone === 'JST' ? [35.71, 139.803] : [-33.8568, 151.2153])))
     const zoned = (d) => local(new Date(+d + offset * 3600e3))
     one.daily.sunrise = solar.map((s) => zoned(s.sunrise))
     one.daily.sunset = solar.map((s) => zoned(s.sunset))
@@ -175,8 +182,8 @@ export async function fixtureRoutes(page, at, wx) {
   const sydney = new Intl.DateTimeFormat('en-AU', {timeZone: 'Australia/Sydney', timeZoneName: 'shortOffset'}).formatToParts(new Date(at))
   const offset = Number(sydney.find(p => p.type === 'timeZoneName').value.slice(3))
   const headers = { 'access-control-allow-origin': '*' }
-  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}, { current: { us_aqi: 32, pm2_5: 6 } }, { current: { us_aqi: 28, pm2_5: 5 } }], headers }))
-  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET'), forecast(at, wx, 9, 'JST'), forecast(at, wx, offset, offset === 11 ? 'AEDT' : 'AEST')], headers }))
+  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}, { current: { us_aqi: 32, pm2_5: 6 } }, { current: { us_aqi: 28, pm2_5: 5 } }, { current: {us_aqi: 44, pm2_5: 7} }], headers }))
+  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET'), forecast(at, wx, 9, 'JST'), forecast(at, wx, offset, offset === 11 ? 'AEDT' : 'AEST'), forecast(at,wx,3,'AST')], headers }))
 }
 
 async function main() {

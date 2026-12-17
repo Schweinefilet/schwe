@@ -1,7 +1,7 @@
 # schwe
 
-schwe.org: New York, London, Paris, Tokyo and Sydney as matte white architectural models in a studio, shot with a long
-lens. All five are also drawn as photographs (src/city/real/, on by default, `?real=0` for the plaster):
+schwe.org: New York, London, Paris, Tokyo, Sydney and Mecca as matte white architectural models in a studio, shot with a long
+lens. All six are also drawn as photographs (src/city/real/, on by default, `?real=0` for the plaster):
 the same models, sun and weather through a game-style renderer. Each model is lit by its city's real sun at this minute, lights its windows after dark, and stands
 under its city's current weather. The weather interface is the only interface. Switching cities is the
 main interaction.
@@ -37,6 +37,12 @@ photoreal cities render through their own passes (src/city/real/pipeline.js), no
     node scripts/models/streets.mjs            Tokyo's main roads into tokyo-context.json (context.mjs does too)
     sh scripts/tokyo-review.sh http://localhost:4173/    paired full and lite captures plus the local gallery
     sh scripts/tokyo-bench.sh http://localhost:4173/     measure both renderers in headed Chrome
+    python3 scripts/models/mecca.py           Mecca's relief and DSM-residual heights from Copernicus GLO-30, after fetch,
+                                              cover.py and context.py, before the .mjs builds (needs numpy, scipy, shapely)
+    sh scripts/mecca-rebuild.sh               the whole Mecca build in a temporary directory, compared byte for byte
+    sh scripts/mecca-studies.sh http://localhost:5173/   Mecca's viewpoint studies (dev server)
+    sh scripts/mecca-review.sh http://localhost:5173/    Mecca's captures, close-ups, regressions and local gallery
+    sh scripts/mecca-bench.sh http://localhost:4311/ [baseline]   measure Mecca, and with a baseline the other five
     python3 scripts/models/sydney.py          Sydney's relief from the NSW contours, after fetch, before build.mjs
                                               (needs scipy + shapely; its output is in the repository)
     sh scripts/sydney-review.sh http://localhost:5173/   Sydney's captures and local gallery (dev server)
@@ -71,7 +77,10 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/paris.js        Paris's night: lamps, the Eiffel Tower's schedule, monuments, the Champs-Élysées
     src/city/tokyo.js        Tokyo classification, windows, shops and bridge lights
     src/city/sydney.js       Sydney classification, windows, quay and street lamps
-    src/city/relief.js       Sydney's height grid, shared by the build, the ground, the trees and the tests
+    src/city/mecca.js        Mecca's windows, valley lamps and roads after dark
+    src/city/real/mecca.js   Mecca's facades, rock, roads and marble; precinct.js (the Kaaba, the mosque, the
+                             minarets) and abraj.js (Abraj Al Bait and the clock's dial)
+    src/city/relief.js       Sydney's and Mecca's height grids, shared by the build, the ground, the trees and the tests
     src/city/real/sydney.js  Sydney's facades, ground and harbour water; opera.js (the shells and the shell
                              shader), harbourBridge.js, terrain.js, fleet.js (where the vessels go) and
                              harbour.js (their hulls, and the bridge's cars)
@@ -98,7 +107,7 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
 ## Rules
 
 - No AI-generated images, video or art. Geometry comes from OpenStreetMap via Overture Maps (and, for Tokyo,
-  building heights from Japan's open PLATEAU data; for Sydney, relief from the NSW government's contours); pictures of the site are screenshots of the site.
+  building heights from Japan's open PLATEAU data; for Sydney, relief from the NSW government's contours; for Mecca, relief and some heights from the Copernicus DEM); pictures of the site are screenshots of the site.
 - Never invent data. Unread weather shows clear skies and the interface says "weather unavailable".
   A building with no mapped height gets the city's median, and the build prints how many did.
 - The scene and the interface read the same weather object. Do not add a second request for either.
@@ -113,4 +122,6 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
 - Frame-rate numbers from headless Chrome mean nothing (software rendering). Measure on real hardware.
 - Per-frame values live in plain objects mutated in useFrame (the look, the rig), never React state.
 - Credits stay on screen: OpenStreetMap contributors and Overture Maps (ODbL), Open-Meteo (CC BY 4.0), and
-  PLATEAU (MLIT, CC BY 4.0) with Tokyo, and NSW Spatial Services (CC BY) with Sydney.
+  PLATEAU (MLIT, CC BY 4.0) with Tokyo, NSW Spatial Services (CC BY) with Sydney, and the Copernicus DEM (DLR, Airbus,
+  EU and ESA) with Mecca.
+- Mecca shows no people, in any mode: no figures, crowds, silhouettes, or particles or dots that stand for them.

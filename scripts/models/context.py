@@ -31,7 +31,7 @@ args = ap.parse_args()
 # Paris: from over Saint-Cloud east-north-east past the Eiffel Tower to Montreuil (cities.js).
 # London: from over Putney east-north-east to the Isle of Dogs (the wide view) and from over Greenwich west
 # (the tall one).
-BOXES = {'sydney': (151.03, -33.96, 151.29, -33.70), 'new-york': (-74.13, 40.62, -73.84, 40.87), 'paris': (2.17, 48.80, 2.53, 48.95), 'tokyo': (139.73, 35.63, 140.005, 35.80), 'london': (-0.28, 51.46, 0.13, 51.61)}
+BOXES = {'mecca': (39.71, 21.315, 39.94, 21.53), 'sydney': (151.03, -33.96, 151.29, -33.70), 'new-york': (-74.13, 40.62, -73.84, 40.87), 'paris': (2.17, 48.80, 2.53, 48.95), 'tokyo': (139.73, 35.63, 140.005, 35.80), 'london': (-0.28, 51.46, 0.13, 51.61)}
 xmin, ymin, xmax, ymax = BOXES[args.city]
 
 con = duckdb.connect()
@@ -49,7 +49,7 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
-order = ' ORDER BY id' if args.city == 'sydney' else ''
+order = ' ORDER BY id' if args.city in ('sydney', 'mecca') else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 polys = "ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"
 out = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'models')

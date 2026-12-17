@@ -209,7 +209,7 @@ test('Sydney keeps its own clock through daylight saving and into tomorrow', () 
   // cities.js reads its JSON the bundler's way, so Node reads the file instead.
   const source = readFileSync(new URL('../src/city/cities.js', import.meta.url), 'utf8')
   assert.match(source, /sydney: \{\s+tz: 'Australia\/Sydney'/)
-  assert.deepEqual(Object.keys(models), ['new-york', 'london', 'paris', 'tokyo', 'sydney'])
+  assert.deepEqual(Object.keys(models), ['new-york', 'london', 'paris', 'tokyo', 'sydney', 'mecca'])
   const city = { tz: 'Australia/Sydney' }
   assert.equal(localHour(city, new Date('2026-12-16T01:00Z')), 12) // AEDT, +11
   assert.equal(localHour(city, new Date('2026-06-21T02:00Z')), 12) // AEST, +10
@@ -226,7 +226,7 @@ test('the fifth batch entry drives Sydney, and its absence leaves the other four
   t.mock.method(globalThis, 'fetch', async (url) => {
     const u = new URL(url)
     calls++
-    assert.equal(u.searchParams.get('latitude').split(',').length, 5)
+    assert.equal(u.searchParams.get('latitude').split(',').length, 6)
     assert.equal(u.searchParams.get('latitude').split(',')[4], '-33.8568')
     assert.equal(u.searchParams.get('longitude').split(',')[4], '151.2153')
     if (u.hostname.startsWith('air-quality')) return Response.json(Array(5).fill({ current: { us_aqi: 28 } }))

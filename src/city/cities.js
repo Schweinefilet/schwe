@@ -31,6 +31,11 @@ const VIEWS = {
     wide: { at: [-260, 50, 210], bearing: 291, elevation: 12.5, distance: 7050, fov: 6.2 },
     tall: { at: [-183, 38, 224], bearing: 320, elevation: 17, distance: 7400, fov: 8.6 },
   },
+  mecca: {
+    tz: 'Asia/Riyadh',
+    wide: { at: [-65, 228, -140], bearing: 157, elevation: 19, distance: 8000, fov: 7.35 },
+    tall: { at: [-45, 172, -145], bearing: 202, elevation: 24, distance: 8300, fov: 8.1 },
+  },
   tokyo: {
     tz: 'Asia/Tokyo',
     wide: { at: [100, 130, 0], bearing: 65, elevation: 12, distance: 9500, fov: 8.2 },

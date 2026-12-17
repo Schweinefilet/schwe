@@ -51,5 +51,12 @@
     "axisBearing": 90,
     "halfLength": 2100,
     "halfWidth": 2500
+  },
+  "mecca": {
+    "name": "Mecca",
+    "center": [21.42249, 39.8262],
+    "axisBearing": 90,
+    "halfLength": 2400,
+    "halfWidth": 2400
   }
 }
