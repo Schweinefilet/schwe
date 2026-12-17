@@ -117,6 +117,16 @@ export const COMMON_FRAG = /* glsl */ `
   uniform float uLate;
   uniform float uWet;
 
+  float windowShare(float office, float evening, float overnight) {
+    float share = uLit * mix(1.0, mix(evening, overnight, uLate), office);
+    #ifdef PHOTO_BUILDING
+      // Retain some lit bays for overnight activity. The photographic facades
+      // also dim whole banks of windows after the occupancy test.
+      share += 0.18 * (1.0 - smoothstep(0.0, 0.48, share));
+    #endif
+    return share;
+  }
+
   float hash21(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);

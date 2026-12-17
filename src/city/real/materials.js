@@ -292,7 +292,11 @@ const facadeApply = (city) => /* glsl */ `
   if (vLandmark==0 && vBake.z>0.75) {
     float occupied = hash21(vec2(floor(along/8.9),floor(level)) + vBake.y*71.0);
     float cool = smoothstep(0.41,0.94,hash21(vec2(vBake.y,floor(level/4.0))));
-    totalEmissiveRadiance *= (0.11+1.52*smoothstep(0.47,0.85,occupied)) *
+    // The river views already have sparse windows overnight. Keep a dim
+    // occupied bay visible even when its entire bank is also dimmed.
+    float dim = 0.11 + 1.52 * smoothstep(0.47, 0.85, occupied);
+    ${city === 'london' || city === 'paris' ? 'dim = mix(max(dim, 0.68), dim, smoothstep(0.12, 0.5, uLit));' : ''}
+    totalEmissiveRadiance *= dim *
       mix(vec3(1.15,0.85,0.65),vec3(0.65,1.01,1.75),cool);
   }`}
   // The streets' own light after dark, at the foot of every wall.
@@ -323,6 +327,7 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
   const night = NIGHTS[city]
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, flatShading: true })
   if (plain) m.defines = { [night.plain]: '' }
+  m.defines.PHOTO_BUILDING = ''
   m.userData.uniforms = { uRoofScale: { value: city === 'tokyo' ? 637.5 : 510 }, uHeights: { value: null }, uOrigin: { value: new THREE.Vector3(...origin) }, ...cityClock[city], ...realUniforms }
   m.userData.beginVertex = /* glsl */ `
     vBake = bake.rgb;

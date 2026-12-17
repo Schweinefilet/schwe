@@ -58,6 +58,14 @@ export function realLookFor(city, date, wx) {
   const dark = base.night
   const glow = dark * (0.0004 + 0.004 * cover)
   const nightGlow = [glow * 1.0, glow * 0.72, glow * 0.48]
+  // As the windows go out, let the cooler sky separate the unlit roofs
+  // and distant towers. Keep the evening exposure and landmark lights.
+  if (city.id === 'new-york' || city.id === 'london' || city.id === 'paris') {
+    const sky = dark * (1 - smooth(0.1, 0.5, base.lit))
+    nightGlow[0] += sky * 0.009
+    nightGlow[1] += sky * 0.015
+    nightGlow[2] += sky * 0.027
+  }
   const windMs = w.windKmh / 3.6
   const to = ((w.windFromDeg + 180) * Math.PI) / 180
   const wind = [Math.sin(to), -Math.cos(to)] // x east, z south

@@ -5,7 +5,7 @@
 // with a fixture, so nothing dev-only is needed. Reduced motion stops the camera's drift, so runs match.
 //
 //   node scripts/shots.mjs [--city new-york|london|paris|tokyo] [--url http://localhost:4173/] [--out docs/shots]
-//        [--tag final] [--size 1920x1080] [--only noon,night] [--query fx=-taa] [--settle 20000] [--headed]
+//        [--tag final] [--size 1920x1080] [--only noon,night,late-night] [--query fx=-taa] [--settle 20000] [--headed]
 //        [--jpeg]
 //
 // --out defaults to docs/shots for New York and docs/paris/shots for Paris.
@@ -103,6 +103,8 @@ for (const [id, [rise, dusk, day]] of Object.entries(extra)) {
   const add = (name, at, wx) => SHOTS_BY_CITY[id].push({ name, at: `2026-11-22T${at}:00Z`, wx })
   add('sunrise', rise, 'clear')
   add('twilight', dusk, 'clear')
+  // 03:00 local, after the office lights and evening floodlights wind down.
+  add('late-night', { 'new-york': '08:00', london: '03:00', paris: '02:00' }[id], 'clear')
   add('snow', day, 'snow')
   add('fog', day, 'fog')
   if (id === 'new-york') add('overcast', day, 'overcast')
@@ -181,7 +183,7 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   for (const shot of SHOTS_BY_CITY[CITY]) {
-    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'twilight', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
+    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'twilight', 'late-night', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
     const page = await ctx.newPage()
     const errors = []

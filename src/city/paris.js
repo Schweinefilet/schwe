@@ -258,7 +258,7 @@ export const PARIS_FRAG = /* glsl */ `
     #endif
     if (vBake.z < 0.75) return lm * uNight;
     float office = step(0.5, vKind.x);
-    float share = uLit * SHARE * mix(0.35, 1.6, vKind.z) * mix(1.0, mix(1.2, 0.12, uLate), office);
+    float share = windowShare(office, 1.2, 0.12) * SHARE * mix(0.35, 1.6, vKind.z);
     vec3 win = (abs(nWorld.y) > 0.35 || p.y < 4.0) ? vec3(0.0) : kitWindows(nWorld, seed, share);
     return (win * (1.0 - cover) * WINDOW_GAIN + lm + kitShops(p, nWorld, seed, 0.35, vec3(1.0, 0.8, 0.5)) * (1.0 - cover)) * uNight;
   }
