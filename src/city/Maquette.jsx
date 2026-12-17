@@ -1,3 +1,5 @@
+import { precinct } from './real/precinct.js'
+import { meccaTops } from './mecca.js'
 import { opera } from './real/opera.js'
 import { harbourBridge } from './real/harbourBridge.js'
 import { useEffect, useMemo, useRef } from 'react'
@@ -10,7 +12,7 @@ import { londonTops } from './london.js'
 import { cityGeometry, workshop } from './real/architecture.js'
 import { skytree } from './real/skytree.js'
 import { asahi } from './real/sumida.js'
-import { elevation, harbourGround } from './real/terrain.js'
+import { elevation, harbourGround, valleyGround } from './real/terrain.js'
 import { sydneyTops } from './sydney.js'
 import { tokyoTops } from './tokyo.js'
 import { parisTops } from './paris.js'
@@ -22,7 +24,7 @@ import { obstructionLights, splitByFlags } from './solids.js'
 export const PLINTH_DEPTH = 130 // the slab's thickness in the model's metres: about 3 cm at 1:5000
 
 // What each city's night needs to know about its buildings (solids.js), worked out once at load.
-const TOPS = { 'new-york': newYorkTops, london: londonTops, paris: parisTops, tokyo: tokyoTops, sydney: sydneyTops }
+const TOPS = { mecca: meccaTops, 'new-york': newYorkTops, london: londonTops, paris: parisTops, tokyo: tokyoTops, sydney: sydneyTops }
 
 // The file's one mesh, kept under its own node: its positions are quantized, and the node's transform
 // is what turns them back into metres. Its attributes are set up once (the photoreal New York shares it).
@@ -63,9 +65,15 @@ export default function Maquette({ city, onReady }) {
     const src = prepareModel(scene, city)
     const tokyo = city.id === 'tokyo'
     const sydney = city.id === 'sydney'
-    const o = tokyo || sydney ? src.clone() : src
+    const mecca = city.id === 'mecca'
+    const o = mecca || tokyo || sydney ? src.clone() : src
     const lights = obstructionLights(o.geometry.userData.peaks, plasterUniforms)
     let group
+    if (mecca) {
+      group = new THREE.Group()
+      group.add(o)
+      precinct(group, false, true)
+    }
     if (sydney) {
       group = new THREE.Group()
       group.add(o)
@@ -94,7 +102,7 @@ export default function Maquette({ city, onReady }) {
   }, [scene, city, map])
 
   useEffect(() => () => {
-    if (city.id !== 'tokyo' && city.id !== 'sydney') return
+    if (city.id !== 'tokyo' && city.id !== 'sydney' && city.id !== 'mecca') return
     for (const part of model.children) {
       if (part.isInstancedMesh) part.dispose()
       if (part.isInstancedMesh || part.geometry.userData.ownsIndex) part.geometry.dispose()
@@ -131,7 +139,7 @@ export default function Maquette({ city, onReady }) {
     mesh.current.frustumCulled = frames.current > 3
   })
 
-  const relief = useMemo(() => city.id === 'sydney' ? harbourGround(elevation(scene), PLINTH_DEPTH) : null, [city, scene])
+  const relief = useMemo(() => city.id === 'mecca' ? valleyGround(elevation(scene), PLINTH_DEPTH) : city.id === 'sydney' ? harbourGround(elevation(scene), PLINTH_DEPTH) : null, [city, scene])
   useEffect(() => () => relief?.dispose(), [relief])
   const turn = Math.PI / 2 - (city.axisBearing * Math.PI) / 180
   return (

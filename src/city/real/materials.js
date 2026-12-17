@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { NIGHTS, cityClock, patch, plasterUniforms } from '../plaster.js'
 import { CLOUDS_GLSL } from './clouds.js'
 import { wakes } from './fleet.js'
+import { MECCA } from './mecca.js'
 import { SYDNEY } from './sydney.js'
 import { TOKYO } from './tokyo.js'
 import { LONDON_FACADE, LONDON_GLOW, LONDON_GROUND, LONDON_SELECT } from './london.js'
@@ -221,6 +222,7 @@ const PARIS_SELECT = /* glsl */ `
 // fragment picks its material, what follows the night's light, its ground palette, and the surroundings'
 // relief march (the slab's height and its steps: the lower the view, the longer the slant through the slab).
 const CITY_GLSL = {
+  mecca: MECCA,
   sydney: SYDNEY,
   tokyo: TOKYO,
   'new-york': { facade: '', select: NEW_YORK_SELECT, afterNight: '', ground: NEW_YORK_GROUND, relief: ['40.0', 20] },
@@ -346,6 +348,7 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
       float bounce=0.55+0.47*smoothstep(0.0,24.0,pc.y);
       // Under an unbroken deck the brighter side of the sky still gives
       // the walls direction. Keep this broad lobe out of the direct shadow.
+      ${city === 'mecca' ? 'bounce *= 1.55;' : ''}
       float side = dot(nWorld, uSunDirW);
       bounce *= 1.0 + (1.0-cloudShadow(vModel)) * (0.21 + 0.49*side);
       reflectedLight.indirectDiffuse *= mix(vec3(0.89,0.955,1.045),vec3(0.91,0.97,1.0),cloudShadow(vModel))*bounce;
@@ -504,6 +507,7 @@ const groundApply = (city) => /* glsl */ `
   float trees = max(clamp(cover.g, 0.0, 1.0), green * smoothstep(0.45, 0.75, vnoise(vWorld.xz / 14.0 + 3.0)) * 0.8);
   vec3 landC = mix(mix(paving, grass, green), canopy, trees);
   float landR = mix(mix(0.9, 0.95, green), 0.95, trees);
+  ${city === "mecca" ? "rockNormal=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix));" : ""}
   palLand(landC, landR, vWorld.xz, open, max(green, trees), uWetness);
   ctxRoof = 0.0;
   ctxShade = 1.0;
@@ -519,6 +523,7 @@ const groundApply = (city) => /* glsl */ `
     vec3 V = normalize(vWorld - cameraPosition);
     vec3 ps = vWorld - V * (RELIEF / max(-V.y, 0.05));
     vec3 pe = vWorld;
+    ${city === 'mecca' ? 'ps.y -= vWorld.y; pe.y = 0.;' : ''}
     vec3 hit = pe;
     float hitH = 0.0;
     float prevH = 0.0;
@@ -558,7 +563,7 @@ const groundApply = (city) => /* glsl */ `
     float storey = pulse(hit.y / 3.0, fwidth(hit.y / 3.0), 0.5);
     brick = mix(brick, vec3(0.035), 0.3 * storey) * mix(0.82, 1.0, smoothstep(0.0, 12.0, hit.y));
     vec3 grassC = vec3(0.11, 0.115, 0.06) * mix(0.8, 1.2, vnoise(hit.xz / 9.0));
-    vec3 groundC = mix(street, grassC, hc.b);
+    vec3 groundC = mix(${city === 'mecca' ? 'mix(landC,street,closeIn)' : 'street'}, grassC, hc.b);
     landC = mix(mix(groundC, roof, roofs), brick, wall);
     landR = mix(mix(0.9, 0.85, roofs), 0.85, wall);
     // The wall's normal: down the height field's slope, level.
@@ -620,12 +625,14 @@ const groundApply = (city) => /* glsl */ `
     waveRough += wake*0.13;
   }`}
   ${city === 'sydney' ? SYDNEY.waves : ''}
+  ${city === 'mecca' ? MECCA.marble : ''}
   diffuseColor.rgb = mix(landC, waterC, water);
   roughnessFactor = mix(landR, waveRough, water);
   metalnessFactor = 0.0;
   ssrRough = roughnessFactor;
   // The surface normal: waves on the water, flat elsewhere.
   vec3 nW = normalize(mix(onTop > 0.5 ? ${city === 'sydney' ? 'shoreN' : 'vec3(0.0, 1.0, 0.0)'} : ctxNormal, wvn, water));
+  ${city === 'mecca' ? 'if(ctxWall<0.5) nW = rockNormal;' : ''}
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
   ${city === 'london' ? `
   if (uSsr < 0.5 && water > 0.1) {
@@ -776,7 +783,7 @@ export function realGroundMaterial(ground, cover, context, { id, halfLength, hal
 // The country's towers (scripts/models/context.mjs: x, z, half length, half width, angle, height) as
 // boxes with the attributes the buildings' material reads: occlusion low at the foot, a seed, windows;
 // the top and kind as New York's solids have them (no landmarks: the plain material).
-export function towerGeometry(bin) {
+export function towerGeometry(bin, height = null) {
   const f = new Float32Array(bin)
   const n = f.length / 6
   const pos = new Float32Array(n * 8 * 3)
@@ -798,7 +805,7 @@ export function towerGeometry(bin) {
     for (let c = 0; c < 8; c++) {
       const u = c & 1 ? hl : -hl
       const v = c & 2 ? hw : -hw
-      const y = c & 4 ? h : 0
+      const y = (c & 4 ? h : height ? -Math.hypot(hl,hw) : 0) + (height?.(x,z) ?? 0)
       const o = i * 8 + c
       pos.set([x + u * ca - v * sa, y, z + u * sa + v * ca], o * 3)
       bake.set([c & 4 ? 1 : 0.35, seed, 1, 1], o * 4)

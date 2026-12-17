@@ -1,4 +1,6 @@
 import { harbourLife } from './harbour.js'
+import { hotelBays } from './abraj.js'
+import { precinct } from './precinct.js'
 import { opera } from './opera.js'
 import { harbourBridge } from './harbourBridge.js'
 import { realUniforms } from './materials.js'
@@ -259,6 +261,12 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
   }
   group.add(instances(new THREE.BoxGeometry(), lite ? fittings.filter((p) => p.width > 5) : fittings))
   const trees = canopy(cover, ground, city, lite)
+  if (city.id === 'mecca') {
+    precinct(group, lite)
+    const trim = workshop()
+    hotelBays(mesh, trim, lite)
+    trim.build(group)
+  }
   if (city.id === 'sydney') {
     const kit = workshop()
     opera(kit, lite)

@@ -786,3 +786,25 @@ window shapes; the others do not set it.
 User's decision: allow the NSW government's elevation data if it is accessible and its licence fits. It is
 CC BY. It supplies relief only, stored as a small derived grid in the repository because the service is live.
 Credit it on screen while Sydney is selected.
+
+## 2026-12-17 — Copernicus GLO-30 for Mecca
+
+User's decision: allow the Copernicus DEM's 30 m surface model for Mecca. It supplies the relief and, where a
+building has neither a mapped height nor floors and stands on gentle ground, an estimate of its height from the
+surface's residual over the opened ground. Only 96 of the model's 16,621 solids carry a mapped height or floor count.
+The tile's hash is pinned in scripts/models/mecca.py; the derived grid is kept in the repository. Credit it on screen
+while Mecca is selected, linking to public/mecca-terrain.txt.
+
+## 2026-12-17 — Mecca from the north, above the King Abdullah expansion
+
+The [Mecca study](docs/mecca/rendering-research.md) compares more than thirty rendered viewpoints. Choose the north side, 190 m up and
+620 m out, looking a little east of south: the court and the Kaaba stand above the readout, the clock tower is whole to
+the crescent and the granite ridges south of the valley show over the hotels. Low or close views lost the mountains
+behind the podium hotels; the 72° lens first adopted filled a third of the frame with roof, and was replaced the same
+day. Portrait comes closer and turns south so the Kaaba stays large beneath the tower.
+
+Draw the Kaaba, the mosque, the minarets and Abraj Al Bait by hand in both modes and remove their mapped solids. Show
+no people, in any mode, and nothing that stands for them. The Kiswah's band and the clock's tympanum are plain
+material: no lettering is drawn, because none can be drawn faithfully at this distance. The clock's hands read the
+city clock that the interface reads. Mecca's sky cube takes a ground albedo of 0.27/0.23/0.18 instead of 0.12, for
+its marble and pale stone; the other cities' looks are unchanged.

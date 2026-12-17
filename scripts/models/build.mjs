@@ -71,12 +71,15 @@ const toUV = ([lon, lat]) => {
 const toXZ = (u, v) => [u * sinB + v * cosB, -(u * cosB - v * sinB)]
 
 const load = async (kind) => JSON.parse(await readFile(new URL(`../../data/models/${CITY}-${kind}.json`, import.meta.url), 'utf8'))
-const relief = CITY === 'sydney' ? zlib.gunzipSync(await readFile(new URL('./sydney-relief.gz', import.meta.url))) : null
-const groundLevel = relief ? (await import('../../src/city/relief.js')).terrain(relief) : () => 0
-const [rawBuildings, rawWater, rawInfra] = await Promise.all([load('buildings'), load('water'), load('infra')])
+const mecca = CITY === 'mecca'
+const { keepBuilding, surfaceRoad } = await import('./mecca.mjs')
+const relief = mecca || CITY === 'sydney' ? zlib.gunzipSync(await readFile(new URL(`./${CITY}-relief.gz`, import.meta.url))) : null
+const groundLevel = mecca ? (await import('../../src/city/relief.js')).valley(new Int16Array(Uint8Array.from(relief).buffer)) : relief ? (await import('../../src/city/relief.js')).terrain(relief) : () => 0
+const [sourceBuildings, rawWater, rawInfra] = await Promise.all([load('buildings'), load('water'), load('infra')])
 
 // ---------------------------------------------------------------------------------------------------
 // Outlines
+const rawBuildings = mecca ? sourceBuildings.filter(keepBuilding) : sourceBuildings
 
 const polygonsOf = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [])
 
@@ -234,11 +237,11 @@ for (let i = 0; i < field.length; i++) field[i] = water[i] ? -WATER_DROP : 0
 // Buildings: which to draw, how tall
 
 // Tokyo's surveyed heights (plateau.py), for the buildings the map has none for: {id: metres}.
-const survey = CITY === 'tokyo' ? await load('plateau') : {}
+const survey = mecca ? await load('residual') : CITY === 'tokyo' ? await load('plateau') : {}
 // Many of Sydney's heights are modelled estimates that contradict the same building's mapped floors (a
 // 15-storey block at 12.5 m). Under two metres a storey, over four or more, the two cannot both be true: the
 // floors were counted by a person, so they decide.
-const contradicted = (b) => CITY === 'sydney' && b.num_floors >= 4 && b.height < b.num_floors * 2
+const contradicted = (b) => (mecca || CITY === 'sydney') && b.num_floors >= 4 && b.height < b.num_floors * 2
 const heightOf = (b) => (contradicted(b) ? null : b.height) ?? survey[b.id] ?? (b.num_floors ? b.num_floors * FLOOR_M + (b.roof_height ?? 0) : null)
 const known = rawBuildings.map(heightOf).filter((h) => h > 0).sort((a, b) => a - b)
 const MEDIAN = known[known.length >> 1]
@@ -251,7 +254,7 @@ const firstXZ = (g) => {
 }
 const cellOf = (b) => firstXZ(b.geometry).map((v) => Math.floor(v / 1000)).join()
 const cellKnown = new Map()
-if (CITY === 'tokyo' || CITY === 'sydney')
+if (mecca || CITY === 'tokyo' || CITY === 'sydney')
   for (const b of rawBuildings) {
     const h = heightOf(b)
     if (!(h > 0)) continue
@@ -289,7 +292,7 @@ let assumed = 0, local = 0, mapped = 0, surveyed = 0, floors = 0, inWater = 0, o
 const drawnParts = new Set(rawBuildings.filter((b) => b.kind === 'building_part' && heightOf(b) > 0).map((b) => b.building_id))
 for (const b of rawBuildings) {
   if (CITY === 'sydney' && (CANOPIES.has(b.id) || replaced.has(nameById.get(b.building_id ?? b.id)))) continue
-  if (b.kind === 'building' && b.has_parts && (CITY !== 'sydney' || drawnParts.has(b.id))) continue
+  if (b.kind === 'building' && b.has_parts && ((!mecca && CITY !== 'sydney') || drawnParts.has(b.id))) continue
   let top = heightOf(b)
   if (!(top > 0)) {
     // A part without a height takes nothing from us: only whole buildings get the median.
@@ -301,7 +304,7 @@ for (const b of rawBuildings) {
   for (const poly of polygonsOf(b.geometry)) {
     const rings = prepare(poly)
     if (!rings || !onPlinth(centroid(rings[0]))) continue
-    if (CITY === 'tokyo' || CITY === 'sydney') {
+    if (mecca || CITY === 'tokyo' || CITY === 'sydney') {
       const [u, v] = centroid(rings[0])
       if (water[Math.floor(gy(v)) * GW + Math.floor(gx(u))]) {
         inWater++
@@ -315,7 +318,7 @@ for (const b of rawBuildings) {
     else floors++
     const level = groundLevel(...centroid(rings[0]))
     // Extend the foundation down the slope without tilting the roof.
-    const foot = level && !base ? rings[0].reduce((lo, p) => Math.min(lo, groundLevel(...p)), level) : level
+    const foot = mecca && !base ? Math.min(level,...rings[0].map(p => groundLevel(...p)))-1 : level && !base ? rings[0].reduce((lo, p) => Math.min(lo, groundLevel(...p)), level) : level
     solids.push({
       rings,
       base: base + foot,
@@ -635,7 +638,7 @@ for (let y = 0; y < ah; y++)
     const v = (y * AO_STEP + 0.5) * CELL - W
     const h = heightAt(u, v)
     // Under a building the ground is never seen; give it its neighbours' shade rather than black.
-    groundAo[y * aw + x] = h > 0.5 ? -1 : skyOver(u, v, h, RING8)
+    groundAo[y * aw + x] = h > 0.5 ? -1 : skyOver(u, v, mecca ? groundLevel(u,v) : h, RING8)
   }
 // Cells under a building take the mean of their open neighbours (texture filtering reaches under the walls).
 const openAo = (x, y) => {
@@ -652,13 +655,14 @@ const openAo = (x, y) => {
 }
 // Tokyo's avenues, from their mapped centre lines (fetch.py). Widths by class: the extract has none.
 const road = new Uint8Array(aw * ah)
-if (CITY === 'tokyo' || CITY === 'sydney') {
-  const HALF = { trunk: 13, primary: 12, secondary: 10, tertiary: 6 }
+if (mecca || CITY === 'tokyo' || CITY === 'sydney') {
+  const HALF = { ...(mecca && {motorway: 12}), trunk: 13, primary: 12, secondary: 10, tertiary: 6 }
   const T = CELL * AO_STEP
   for (const s of await load('streets')) {
     const half = HALF[s.class]
     if (!half) continue
-    const line = s.geometry.coordinates.map(toUV)
+    const coords = s.geometry.coordinates.map(toUV)
+    for (const line of mecca ? surfaceRoad(coords,s.road_flags) : [coords])
     for (let i = 1; i < line.length; i++) {
       const [au, av] = line[i - 1]
       const du = line[i][0] - au
@@ -737,8 +741,8 @@ const mesh = doc.createMesh('city').addPrimitive(prim)
 doc.createScene('city').addChild(doc.createNode('city').setMesh(mesh))
 doc.getRoot().getAsset().copyright = 'Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)'
 if (relief) {
-  doc.getRoot().listScenes()[0].setExtras({ relief: relief.toString('base64') })
-  doc.getRoot().getAsset().copyright += '. Relief adapted from © State of NSW (Spatial Services), CC BY'
+  doc.getRoot().listScenes()[0].setExtras({ relief: relief.toString('base64'), ...(mecca && { datum: 292, heights: {mapped, floors, residual: surveyed, local, assumed} }) })
+  doc.getRoot().getAsset().copyright += mecca ? '. '+(await readFile(new URL('../../public/mecca-terrain.txt',import.meta.url),'utf8')).split('\n')[2] : '. Relief adapted from © State of NSW (Spatial Services), CC BY'
 }
 doc.createExtension(KHRMeshQuantization).setRequired(true)
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
@@ -755,6 +759,6 @@ await writeFile(new URL(`${CITY}-ground.png`, outDir), groundPng)
 
 const mb = (n) => `${(n / 1048576).toFixed(2)} MB`
 console.log(
-  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} from PLATEAU matcher, ` : ''}${floors} from floors, ${overruled ? `${overruled} from floors where the mapped height contradicted them, ` : ''}${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
+  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} from ${mecca ? 'DSM residuals' : 'PLATEAU matcher'}, ` : ''}${floors} from floors, ${overruled ? `${overruled} from floors where the mapped height contradicted them, ` : ''}${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
     `${vcount} vertices, ${idx.length / 3} triangles (${buildingTris} buildings); glb ${mb(glb.length)}, ground ${aw}x${ah} ${mb(groundPng.length)}`
 )

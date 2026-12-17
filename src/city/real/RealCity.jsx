@@ -11,7 +11,7 @@ import { buildingMaterial, cityClock, plasterUniforms } from '../plaster.js'
 import { signSpill } from '../newYork.js'
 import { obstructionLights } from '../solids.js'
 import Precip from '../Precip.jsx'
-import { elevation, harbourGround } from './terrain.js'
+import { elevation, harbourGround, valleyGround } from './terrain.js'
 import { detailLayer } from './detail.js'
 import { cityLights } from './cityLights.js'
 import { expressway } from './sumida.js'
@@ -50,6 +50,7 @@ export const STYLES = {
   'new-york': { windowGain: 0.37, streetGain: 2.8, air: [0.105, 0.68], greyKey: 0.22, tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.12, contrast: 1.14 },
   paris: { windowGain: 0.91, streetGain: 2.6, air: [0.27, 1.52], greyKey: 0.12, tone: THREE.ACESFilmicToneMapping, balance: [1.04, 1, 0.99], saturation: 1.1, contrast: 1.18 },
   sydney: { windowGain: 0.8, streetGain: 2.4, openSky: true, exposure: 1.12, dayExposure: 1.09, rainGlow: 0.045, skyglow: [1.7, 3.2, 6], greyKey: 0.12, air: [0.34, 1.65], tone: THREE.ACESFilmicToneMapping, balance: [1, 1.02, 1.045], saturation: 1.08, contrast: 1.13 },
+  mecca: { windowGain: 0.75, streetGain: 1.6, exposure: 1.13, dayExposure: 1.11, rainGlow: 0.035, openSky: true, skyglow: [1.9, 2.7, 4.6], greyKey: 0.14, air: [0.72, 2.0], tone: THREE.ACESFilmicToneMapping, balance: [1.025, 1, 0.985], saturation: 1.01, contrast: 1.04 },
   tokyo: { windowGain: 0.95, streetGain: 4.1, exposure: 1.18, dayExposure: 1.12, rainGlow: 0.07, openSky: true, skyglow: [2, 4.2, 9], greyKey: 0.1, air: [0.26, 1.6], tone: THREE.ACESFilmicToneMapping, balance: [1.02, 1, 1.01], saturation: 1.06, contrast: 1.08 },
   // Cooler stone and stronger street lights along the Thames.
   london: { windowGain: 0.55, streetGain: 2.65, greyKey: 0.16, air: [0.29, 1.45], tone: THREE.ACESFilmicToneMapping, balance: [1, 1.01, 1.05], saturation: 1.04, contrast: 1.21 },
@@ -95,7 +96,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     // Without the PBR materials (?fx=-pbr, to compare): the studio's plaster.
     const mats = FX.pbr ? [realBuildingMaterial(city.offset, { plain: true, city: city.id }), realBuildingMaterial(city.offset, { city: city.id })] : [buildingMaterial(city.id, city.offset, { plain: true }), buildingMaterial(city.id, city.offset)]
     const geometry = cityGeometry(o, city, groundMap.image)
-    const height = city.id === 'sydney' ? elevation(gltf) : null
+    const height = city.id === 'mecca' || city.id === 'sydney' ? elevation(gltf) : null
     const detail = detailLayer({geometry, matrixWorld: o.matrixWorld}, coverMap, groundMap, city, lite, towersBin, meta, height)
     if (FX.pbr) for (const m of mats) m.userData.uniforms.uHeights.value = detail.texture
     const buildings = new THREE.Mesh(geometry, mats)
@@ -121,13 +122,13 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     }
     // Straight alpha: the height channel must not be premultiplied into the others.
     contextMap.premultiplyAlpha = false
-    const ground = new THREE.Mesh(height ? harbourGround(height) : groundGeometry(200000), realGroundMaterial(groundMap, coverMap, { texture: contextMap, box: meta.box }, city))
+    const ground = new THREE.Mesh(city.id === 'mecca' ? valleyGround(height) : height ? harbourGround(height) : groundGeometry(200000), realGroundMaterial(groundMap, coverMap, { texture: contextMap, box: meta.box }, city))
     ground.rotation.y = Math.PI / 2 - city.axisBearing * RAD
     ground.position.set(...city.offset)
     ground.castShadow = !!height
     ground.receiveShadow = true
     ground.frustumCulled = false
-    const towers = new THREE.Mesh(towerGeometry(towersBin), FX.pbr ? realBuildingMaterial(city.offset, { plain: true, city: city.id }) : buildingMaterial(city.id, city.offset, { plain: true }))
+    const towers = new THREE.Mesh(towerGeometry(towersBin, city.id === 'mecca' ? height : null), FX.pbr ? realBuildingMaterial(city.offset, { plain: true, city: city.id }) : buildingMaterial(city.id, city.offset, { plain: true }))
     towers.position.set(...city.offset)
     towers.castShadow = towers.receiveShadow = true
     towers.frustumCulled = false
@@ -293,7 +294,12 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     ru.uCloudShift.value.fromArray(l.cloudShift)
     ru.uCloudOpacity.value = l.cloudOpacity
     ru.uSnow.value = l.snow
-    ru.uWetness.value = FX.wet ? l.wet : 0
+    // Hold the sheen briefly after an observed shower ends. No history
+    // is inferred on arrival or during a weather failure.
+    if (city.id === 'mecca') {
+      st.sheen = weather?.mecca?.current ? Math.max(l.wet, (st.sheen ?? 0) * Math.exp(-dt / 160)) : 0
+    }
+    ru.uWetness.value = FX.wet ? (st.sheen ?? l.wet) : 0
     ru.uWind.value.fromArray(l.wind)
     ru.uWindSpeed.value = l.windMs
     ru.uSsr.value = FX.ssr && !lite ? 1 : FX.ssr && city.id === 'sydney' ? 0.75 : 0
@@ -337,7 +343,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
         : null,
       paris: city.id === 'paris',
       openSky: style.openSky,
-      coastal: city.id === 'sydney',
+      coastal: city.id === 'sydney' || city.id === 'mecca',
       weather: city.id !== 'new-york' ? l : null,
       clouds: FX.clouds,
       origin: city.offset,
@@ -360,7 +366,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
 
   return (
     <>
-      <directionalLight ref={sun} castShadow shadow-mapSize={[lite ? 2048 : 4096, lite ? 2048 : 4096]} shadow-bias={-0.0004} shadow-normalBias={2.5} shadow-radius={1.5} />
+      <directionalLight ref={sun} castShadow shadow-mapSize={[lite ? 2048 : 4096, lite ? 2048 : 4096]} shadow-bias={-0.0004} shadow-normalBias={city.id === 'mecca' ? 0.7 : 2.5} shadow-radius={1.5} />
       <primitive object={buildings} />
       <primitive object={towers} />
       <primitive object={detail.group} />

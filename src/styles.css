@@ -1165,23 +1165,59 @@ button {
 /* The longer elevation credit wraps to two lines on phones. Keep the
    arch clear of the city row on short landscape screens. */
 @media (max-width: 540px) {
-  .credit--sydney { top: calc(12px + env(safe-area-inset-top)); line-height: 1.25; }
+  :is(.credit--sydney,.credit--mecca) { top: calc(12px + env(safe-area-inset-top)); line-height: 1.25; }
 }
 @media (min-width: 480px) and (max-width: 640px) {
   .city-type:has(.credit--tokyo) .cities { gap: 0.1rem; }
   .city-type:has(.credit--tokyo) .cities__item { font-size: 0.92rem; min-width: 44px; }
 }
 @media (min-width: 540px) and (max-width: 930px) and (max-height: 680px) {
-  .city-type:has(.credit--sydney) .cities {
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities {
     top: auto;
     bottom: calc(var(--base) + 2px);
-    left: 51%;
+    left: 53%;
     transform: translateX(-50%);
     gap: clamp(0px, 3vw - 16px, 0.85rem);
   }
-  .city-type:has(.credit--sydney) .cities__item {
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities__item {
     padding-inline: 2px;
     min-width: 44px;
     font-size: clamp(0.875rem, 2.6vw, 1rem);
   }
+}
+
+/* Six names on one line, with the existing 44px touch height. */
+@media (max-width: 1100px) {
+  .cities { gap: 0.38rem; }
+  .cities__item { padding-inline: 0.3rem; }
+}
+@media (max-width: 510px) {
+  .cities {
+    gap: 0;
+    width: min(96vw, 410px);
+    justify-content: space-between;
+  }
+  .cities__item { min-width: 44px; padding-inline: 1px; font-size: clamp(13px, 3.85vw, 16px); }
+}
+@media (min-width: 540px) and (max-width: 639px) and (max-height: 680px) {
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities__item {
+    padding-inline: 0;
+    font-size: 13px;
+  }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-more { padding-inline: 10px; }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-more svg { display: none; }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-corner__deg { font-size: 2.35rem; }
+}
+@media (min-width: 480px) and (max-width: 510px) {
+  .city-type:has(.credit--tokyo) .cities { width: auto; }
+}
+@media (max-height: 520px) {
+  .credit--mecca { top: calc(6px + env(safe-area-inset-top)); }
+}
+@media (min-width: 700px) and (max-width: 930px) and (min-height: 681px) {
+  .city-type:has(.credit--mecca) .cities { top: calc(47px + env(safe-area-inset-top)); }
+  .credit--mecca { top: calc(18px + env(safe-area-inset-top)); }
+}
+@media (min-width: 480px) and (max-width: 510px) and (max-height: 800px) {
+  .credit--tokyo { max-width: 52vw; }
 }

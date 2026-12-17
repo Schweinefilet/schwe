@@ -12,3 +12,20 @@ export function terrain(grid) {
       : (a+b-1)*sample(i+1,j+1)+(1-b)*sample(i+1,j)+(1-a)*sample(i,j+1)
   }
 }
+
+// Mecca's half-metre signed heights span the model and the surrounding ridges.
+// Distances between knots increase only beyond the studio slab.
+export function valley(grid) {
+  const index = x => {
+    const d = Math.abs(x)
+    return 190 + Math.sign(x) * (d <= 2400 ? d/30 : d <= 6000 ? 80+(d-2400)/60 : 140+(d-6000)/120)
+  }
+  return (x,z) => {
+    const u = index(x), v = index(z)
+    if (u < 0 || v < 0 || u > 380 || v > 380) return 0
+    const i = Math.min(379,Math.floor(u)), j = Math.min(379,Math.floor(v))
+    const a = u-i, b = v-j, k = i+381*j
+    return 0.5 * (a+b < 1 ? grid[k]*(1-a-b)+grid[k+1]*a+grid[k+381]*b
+      : grid[k+382]*(a+b-1)+grid[k+1]*(1-b)+grid[k+381]*(1-a))
+  }
+}

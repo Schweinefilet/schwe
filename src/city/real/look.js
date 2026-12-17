@@ -51,8 +51,11 @@ export function realLookFor(city, date, wx) {
   const y = 0.2126 * cloudLit[0] + 0.7152 * cloudLit[1] + 0.0722 * cloudLit[2]
   const k = smooth(0.6, 1, cover)
   cloudLit = cloudLit.map((v, i) => v + (y * [0.97, 1, 1.05][i] - v) * k)
-  // The ground's radiance for the lower half of the sky cube (a city of albedo 0.12).
-  const ground = direct.map((e) => (0.12 * (e * sunThrough + e * 0.25)) / Math.PI)
+  // The ground's radiance for the lower half of the sky cube (a city of albedo 0.12). Mecca's valley is pale
+  // marble, limestone-clad podiums and sand between the dark granite ridges: warmer and about twice as bright,
+  // which is what lifts the shaded side of the hotels.
+  const albedo = city.id === 'mecca' ? [0.27, 0.23, 0.18] : [0.12, 0.12, 0.12]
+  const ground = direct.map((e, i) => (albedo[i] * (e * sunThrough + e * 0.25)) / Math.PI)
   // The city's own light on the air and the clouds after dark (sodium and LED, about 3000 K), several
   // times stronger under a deck: zenith sky over Manhattan is about 0.02 cd/m² clear, 0.3 overcast.
   const dark = base.night

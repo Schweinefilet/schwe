@@ -24,6 +24,13 @@ export const FRAMES = {
     wide: { at: [-1930, 135, -9], bearing: 55, elevation: 5.3, distance: 1350, fov: 22 },
     tall: { at: [-1885, 152, -77], bearing: 39, elevation: 5.8, distance: 1360, fov: 24.6 },
   },
+  // From 190 m above the north side, 620 m out: the court and the Kaaba above the readout, the whole
+  // clock tower to the crescent, and the ranges south of the valley showing over the hotels. Portrait comes
+  // closer and turns south, so the Kaaba stays large under the tower and the ridge still shows on the left.
+  mecca: {
+    wide: { at: [-25, 178, -20], bearing: 168, elevation: 1, distance: 620, fov: 59 },
+    tall: { at: [0, 140, -20], bearing: 177, elevation: 2, distance: 370, fov: 84 },
+  },
   // From above the Sumida's west bank: the river leads past both bridges to the horizon, Asahi and Skytree
   // stand clear of each other. Portrait moves west and up, over the surveyed blocks of the near bank, until the
   // bridges and Asahi stack beneath the tower.
