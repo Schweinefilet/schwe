@@ -230,7 +230,7 @@ export const LONDON_FRAG = /* glsl */ `
     if (vBake.z < 0.75) return lm * uNight;
     // City offices stay lit late more than New York's; homes go to bed.
     float office = step(0.5, vKind.x);
-    float share = uLit * mix(0.35, 1.6, vKind.z) * mix(1.0, mix(1.3, 0.3, uLate), office);
+    float share = windowShare(office, 1.3, 0.3) * mix(0.35, 1.6, vKind.z);
     vec3 win = (abs(nWorld.y) > 0.35 || p.y < 4.0) ? vec3(0.0) : kitWindows(nWorld, seed, share);
     return (win * (1.0 - cover) * WINDOW_GAIN + lm + kitShops(p, nWorld, seed, 0.3, vec3(1.0, 0.84, 0.58)) * (1.0 - cover)) * uNight;
   }

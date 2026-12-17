@@ -4,7 +4,7 @@ import { SUN_E, mieFor, sunAt, sunTransmittance } from '../src/city/real/atmosph
 import { cloudThreshold } from '../src/city/real/clouds.js'
 import { NIGHT_EXPOSURE, exposureFor, realLookFor } from '../src/city/real/look.js'
 
-const NY = { lat: 40.7323, lon: -73.9935, tz: 'America/New_York' }
+const NY = { id: 'new-york', lat: 40.7323, lon: -73.9935, tz: 'America/New_York' }
 
 test('haze from visibility follows Koschmieder: 3.912 / V, less the air itself', () => {
   const m = mieFor(20000)
@@ -46,4 +46,20 @@ test('rain closes the cloud deck and lowers it', () => {
   assert.equal(l.cloudTh, -2)
   assert.ok(l.cloudH < 1000)
   assert.ok(l.sunThrough < 0.05)
+})
+
+test('late-night fill separates dark buildings without lifting daylight or the evening sky', () => {
+  for (const [city, offset] of [
+    [NY, -5],
+    [{ id: 'london', lat: 51.508, lon: -0.101, tz: 'Europe/London' }, 0],
+    [{ id: 'paris', lat: 48.859, lon: 2.32, tz: 'Europe/Paris' }, 1],
+  ]) {
+    const at = (hour) => realLookFor(city, new Date(Date.UTC(2026, 10, 22, hour - offset)), null)
+    const evening = at(20)
+    const late = at(3)
+    assert.deepEqual(at(12).nightGlow, [0, 0, 0])
+    assert.ok(evening.nightGlow[0] > evening.nightGlow[2])
+    assert.ok(late.lit < evening.lit && late.nightGlow[2] > late.nightGlow[0])
+    assert.ok(late.nightGlow[2] > evening.nightGlow[2])
+  }
 })
