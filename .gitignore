@@ -33,3 +33,17 @@ data/refs/
 data/terrain/
 # The skyline bake's reflection environment (Poly Haven, CC0; skyline.py fetches it)
 data/hdri/
+# Overture Maps extracts for the city models (npm run models; scripts/models/fetch.py)
+data/models/
+
+# Reference photographs for the photoreal New York (Wikimedia Commons, various CC licences; docs/reference.md
+# credits each). Looked at next to docs/shots/, never shipped.
+docs/reference/
+
+# Reference photographs for the photoreal Paris (Wikimedia Commons, various CC licences; docs/paris/reference.md
+# credits each). Looked at next to docs/paris/shots/, never shipped.
+docs/paris/reference/
+
+# Reference photographs for the photoreal London (Wikimedia Commons, various CC licences; docs/london/reference.md
+# credits each). Looked at next to docs/london/shots/, never shipped.
+docs/london/reference/

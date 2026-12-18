@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>River views / schwe.org</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.45 system-ui,sans-serif;color:#273330;background:#f6f5f0;--rule:#c9cbc1;--accent:#145546}
+body{margin:0 auto;width:94%;max-width:2000px;padding:28px 0 44px}
+header,nav,.controls,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+h1,h2{font:normal 40px/1.1 Georgia,serif;letter-spacing:-1.1px;margin:0}
+h2{font-size:26px;letter-spacing:-.25px}
+small,.label,figcaption{font-size:13px;color:#515d56}
+.label{letter-spacing:1.9px;text-transform:uppercase;font-weight:600;font-size:11px}
+h1 span{color:#888b7f;font-style:italic}
+nav{border-block:1px solid var(--rule);margin:20px 0 17px;padding:8px 0;gap:3px}
+nav small{margin-left:auto}
+button{color:inherit;border:0;background:transparent;padding:7px 12px;font:inherit;font-size:14px;border-radius:4px;cursor:pointer}
+button:hover{background:#e2e6dd}
+button[aria-pressed="true"]{background:var(--accent);color:white}
+[role=group]{border:1px solid var(--rule);padding:3px;border-radius:6px}
+a{color:var(--accent);text-underline-offset:3px}
+figure{margin:0;min-width:0}
+figure>a{display:block;cursor:zoom-in}
+img{display:block;width:100%;height:auto}
+figcaption{margin:6px 0 12px}
+.pair,.photos,.sheet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.pair figcaption{display:flex;justify-content:space-between;margin:0 0 7px}
+.pair img{aspect-ratio:8/5}
+section{border-top:1px solid var(--rule);margin:23px 0 0;padding-top:18px}
+.row{margin-bottom:14px}
+.photos{grid-template-columns:repeat(4,minmax(0,1fr))}
+.photos img,.sheet img{height:clamp(145px,14vw,330px);object-fit:contain;background:#e9e9e2}
+.sheet{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.sheet img{height:auto}
+.phone main{display:grid;grid-template-columns:minmax(470px,1.35fr) minmax(370px,1fr);gap:24px}
+.phone .photos{grid-template-columns:1fr 1fr}
+.phone .pair{align-self:start;max-width:795px;margin:auto;width:100%}
+.phone .pair img{aspect-ratio:390/844}
+.phone main section{margin-top:0;border:0;padding:0}
+footer{margin-top:26px;border-top:1px solid var(--rule);padding-top:16px;color:#515d56;font-size:13px}
+@media(max-width:940px){.phone main{display:block}.photos{grid-template-columns:1fr 1fr}nav small{display:none}.phone main section{margin-top:20px}}
+@media(max-width:660px){.pair:not(.phone .pair){grid-template-columns:1fr}button{font-size:13px;padding:7px 9px}.controls{gap:8px}h1{font-size:32px}.pair,.photos{gap:8px}small,.pair figcaption{font-size:11px}.pair small{display:none}}
+</style>
+<header>
+  <h1>River views <span>/ schwe.org</span></h1>
+  <div class="controls"><div id="cities" role="group" aria-label="City"></div><div id="sizes" role="group" aria-label="Viewport"></div></div>
+</header>
+<nav aria-label="Conditions" id="conditions"></nav>
+<main>
+  <div class="pair" id="comparison" aria-live="polite"></div>
+  <section>
+    <div class="row"><h2>Photographic references</h2><button id="more" aria-expanded="false">Show all</button></div>
+    <div class="photos" id="references"></div>
+    <small>Selected for light, weather or architectural detail. Viewpoints and dates vary. Click an image to inspect it at full size.</small>
+  </section>
+</main>
+<section id="study"><div class="row"><h2>Camera studies</h2><small>Early geometry · noon · bearing clockwise from north</small></div><div class="sheet" id="angles"></div></section>
+<footer>22 November 2026 · Chrome · Fixed clock and weather · Reduced motion · Desktop 1440 × 900 · Mobile 390 × 844, lite
+<br>Geography © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> and <a href="https://overturemaps.org/">Overture Maps</a> · Weather fixtures for <a href="https://open-meteo.com/">Open-Meteo</a> · Photographs via Wikimedia Commons, shown separately from the 3D views.</footer>
+<script>
+const {refs,studies}=/* MANIFEST */ {}
+const byId=id=>document.getElementById(id)
+const presets={noon:'Noon',sunrise:'Sunrise',golden:'Golden hour',twilight:'Blue hour',night:'Night',overcast:'Overcast',rain:'Rain',fog:'Fog',snow:'Snow'}
+const names={london:'London',paris:'Paris'}
+const bearings={london:[35,70,240,16,62],paris:[88,132,47,309,17,245]}
+const choices={
+ london:[[2,4,1,3],[8,2,7,4],[8,1,2,4],[4,7,9,10],[9,10,11,4],[4,5,6,2],[12,5,4,7],[7,4,5,6],[5,4,7,2]],
+ paris:[[3,13,2,5],[1,2,7,3],[6,7,3,1],[8,6,9,13],[8,10,9,13],[13,5,4,3],[11,12,5,13],[4,3,5,12],[4,5,13,12]]
+}
+const keys=Object.keys(presets)
+const [place,view,shot]=location.hash.slice(1).split('/')
+let city=Object.hasOwn(names,place)?place:'london', phone=view==='mobile', scene=keys.includes(shot)?shot:'noon', all=false
+function buttons(id,items,current,select){
+ const el=byId(id)
+ if(!el.children.length) for(const [value,label] of Object.entries(items)){
+  const b=document.createElement('button')
+  b.textContent=label
+  b.value=value
+  b.onclick=()=>{select(value);render()}
+  el.append(b)
+ }
+ for(const b of el.querySelectorAll('button')) b.setAttribute('aria-pressed',b.value===current)
+}
+function img(url,label){
+ return '<a href="'+url+'" target="_blank" rel="noopener"><img src="'+url+'" alt="'+label+'"></a>'
+}
+function render(){
+ const mode=phone?'mobile':'desktop'
+ history.replaceState(null,'','#'+[city,mode,scene].join('/'))
+ document.body.classList.toggle('phone',phone)
+ buttons('cities',names,city,x=>city=x)
+ buttons('sizes',{desktop:'Desktop',mobile:'Mobile'},mode,x=>phone=x==='mobile')
+ buttons('conditions',presets,scene,x=>scene=x)
+ if(!byId('conditions').querySelector('small')) byId('conditions').insertAdjacentHTML('beforeend','<small>← → Change light &nbsp; · &nbsp; C City &nbsp; · &nbsp; M Viewport</small>')
+ const desc=names[city]+' · '+presets[scene]
+ byId('comparison').innerHTML=['before','after'].map((v,i)=>{
+   const title=i?'Redesign':'Original'
+   return '<figure><figcaption><span class="label">'+title+'</span><small>'+desc+'</small></figcaption>'+img(v+'/'+city+'/'+scene+(phone?'-phone':'')+'.jpg',desc+' '+title)+'</figure>'
+ }).join('')
+ byId('more').textContent=all?'Show selection':'Show all '+refs[city].length+' ↗'
+ byId('more').setAttribute('aria-expanded',all)
+ const selected=all?refs[city]:choices[city][keys.indexOf(scene)].map(n=>refs[city][n-1])
+ byId('references').innerHTML=selected.map(({file,condition,date,credit,source})=>{
+   const link=credit.replace(/CC BY(-SA)? ([0-9.]+)/,(_,sa,ver)=>'<a href="https://creativecommons.org/licenses/by'+(sa?'-sa':'')+'/'+ver+'/">'+_+'</a>')
+   const label=decodeURIComponent(source.split('File:')[1]).replaceAll('_',' ').replace(/\.jpe?g$/i,'')
+   return '<figure>'+img('ref/'+file,condition)+'<figcaption><a href="'+source+'">'+label+'</a><br>'+creditLine(link,date)+'</figcaption></figure>'
+ }).join('')
+ byId('angles').innerHTML=studies[city].map((file,i)=>'<figure>'+img('studies/'+city+'/'+file,desc+' study '+(i+1))+'<figcaption>0'+(i+1)+' &nbsp; / &nbsp; '+bearings[city][i]+'°</figcaption></figure>').join('')
+ byId('study').hidden=!studies[city].length
+}
+function creditLine(credit,date){return credit+' · '+date.slice(0,10)}
+byId('more').onclick=()=>{all=!all;render()}
+document.addEventListener('keydown',e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey)return
+ if(['ArrowRight','ArrowLeft'].includes(e.key))scene=keys[(keys.indexOf(scene)+(e.key==='ArrowRight'?1:-1)+keys.length)%keys.length]
+ else if(e.key==='m')phone=!phone
+ else if(e.key==='c')city=city==='london'?'paris':'london'
+ else return
+ e.preventDefault()
+ render()
+})
+render()
+</script>
+</html>

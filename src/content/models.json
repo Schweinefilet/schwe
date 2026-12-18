@@ -1,0 +1,62 @@
+{
+  "new-york": {
+    "name": "New York",
+    "center": [
+      40.7323,
+      -73.9935
+    ],
+    "axisBearing": 29,
+    "halfLength": 4150,
+    "halfWidth": 2100
+  },
+  "london": {
+    "name": "London",
+    "center": [
+      51.508,
+      -0.101
+    ],
+    "axisBearing": 90,
+    "halfLength": 2400,
+    "halfWidth": 1500,
+    "unlit": [
+      "London Eye"
+    ]
+  },
+  "paris": {
+    "name": "Paris",
+    "center": [
+      48.859,
+      2.32
+    ],
+    "axisBearing": 90,
+    "halfLength": 2600,
+    "halfWidth": 2000,
+    "floodlit": [
+      "Tour Eiffel"
+    ]
+  },
+  "tokyo": {
+    "name": "Tokyo",
+    "center": [
+      35.71,
+      139.803
+    ],
+    "axisBearing": 90,
+    "halfLength": 2250,
+    "halfWidth": 1600
+  },
+  "sydney": {
+    "name": "Sydney",
+    "center": [-33.8568, 151.2153],
+    "axisBearing": 90,
+    "halfLength": 2100,
+    "halfWidth": 2500
+  },
+  "mecca": {
+    "name": "Mecca",
+    "center": [21.42249, 39.8262],
+    "axisBearing": 90,
+    "halfLength": 2400,
+    "halfWidth": 2400
+  }
+}

@@ -1,7 +1,10 @@
-/* The UI over the night scene is white and pastel, dreamy and smooth: Playwrite AU VIC (a cursive hand) in thin weights,
-   lowercase, white type with soft glows, lavender for secondary lines, peach for the answer, indigo
-   (never neutral black) for every shadow. Text colours are solid tokens, not opacities, so contrast
-   does not depend on what is behind them. */
+/* The interface over the city: type and a few controls laid straight on the picture, and the weather
+   in full on frosted glass (WeatherPanel.jsx). Two faces: Playwrite AU VIC (a connected hand, never
+   letter-spaced: tracking breaks its joins) for the wordmark; Source Sans 3 (a quiet humanist sans, tabular
+   figures) for everything that is read rather than looked at.
+   Two tones, set on <html data-tone> by the scene (App.jsx) from what is behind the type: over the lit
+   plaster, ink on paper; after dark, white and pastel on indigo. Every colour below is a token that the
+   tone redefines, so nothing else needs to know which it is. */
 @font-face {
   font-family: 'Playwrite AU VIC';
   src: url('./assets/playwrite-au-vic-latin.woff2') format('woff2');
@@ -10,936 +13,1211 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Source Sans 3';
+  src: url('./assets/source-sans-3-latin.woff2') format('woff2');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
-  --ui-white: #fff;
-  --ui-lavender: #e6e3ff;
-  --ui-peach: #ffd2bd;
-  --ui-mist: #d4e2ff;
-  --ui-glow: rgba(230, 227, 255, 0.35);
-  /* Secondary and tertiary text: lavender mixed toward the night, ≥ 7:1 on #030307. */
-  --ui-text-2: #d4d1ee;
-  --ui-text-3: #aeabcb;
-  /* Shadows are a deep indigo, so the halo under white type feels like dusk, not a black smudge. */
-  --ui-ink: 8, 7, 28;
-  --ui-halo: 0 0 2px rgba(var(--ui-ink), 0.6), 0 0 10px rgba(var(--ui-ink), 0.5), 0 0 22px rgba(var(--ui-ink), 0.32);
-  --ui-font: 'Playwrite AU VIC', 'Snell Roundhand', 'Segoe Script', cursive, ui-sans-serif, system-ui, sans-serif;
-  /* One type scale. Nothing on screen is set below --t-fine (12 px). */
-  --t-name: 1.1rem;
-  --t-meta: 0.8rem;
-  --t-fine: 0.75rem;
-  --track-meta: 0.08em;
-  --track-chrome: 0.24em;
+  /* After dark (the default: the page paints dark before the scene says otherwise). */
+  --ui-white: #fff; /* primary text */
+  --ui-lavender: #e6edf5; /* lines, rings */
+  --ui-peach: #ffdaab; /* temperature */
+  --ui-mist: #d4e2ff; /* water */
+  --ui-text-2: #e5ebf3;
+  --ui-text-3: #ccd5e0;
+  /* As triples, for translucent strokes and fills. */
+  --ui-line: 218, 231, 244;
+  --ui-peach-rgb: 255, 218, 171;
+  --ui-mist-rgb: 212, 226, 255;
+  --ui-shine: 255, 255, 255;
+  --ui-glow: rgba(var(--ui-line), 0.35);
+  /* What sits behind type: scrims, glass, the halo under each glyph. Indigo, never neutral black. */
+  --ui-ink: 6, 15, 28;
+  /* Tight: a wide glyph shadow merges, over a line of type, into a dark block. The scrim does the rest. */
+  --ui-halo: 0 0 2px rgba(var(--ui-ink), 0.75), 0 0 7px rgba(var(--ui-ink), 0.5), 0 0 14px rgba(var(--ui-ink), 0.2);
+  --ui-glow-white: 0 0 16px rgba(var(--ui-shine), 0.2);
+
+  /* The two faces. */
+  --font-script: 'Playwrite AU VIC', 'Snell Roundhand', 'Segoe Script', cursive;
+  --font-text: 'Source Sans 3', 'Seravek', 'Gill Sans Nova', ui-sans-serif, system-ui, sans-serif;
+
+  /* One type scale. Nothing on screen is set below --t-fine (13 px). */
+  --t-fine: 0.8125rem; /* credits, notes */
+  --t-meta: 0.875rem; /* times and weather, buttons */
+  --t-body: 1rem;
+  --t-name: 1.125rem; /* a city's name */
+  --t-title: clamp(2.4rem, 1.7rem + 2.6vw, 3.6rem); /* the name */
+  /* Tracking, for the text face only (lowercase chrome reads better a little open). */
+  --track-text: 0.01em;
+  --track-label: 0.12em;
+
+  /* Motion: every transition and entrance takes one of these. */
+  --dur-quick: 0.3s;
+  --dur-base: 0.6s;
+  --dur-slow: 1.2s;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.45, 0, 0.55, 1);
+
+  /* Focus: one soft lavender ring that follows the control's own rounding. */
+  --focus-ring: 2px solid var(--ui-lavender);
+  --focus-glow: 0 0 0 5px rgba(var(--ui-line), 0.14), 0 0 22px rgba(var(--ui-line), 0.4);
 }
 
 html,
 body {
   margin: 0;
-  background: #000;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0d14;
   color: var(--ui-white);
 }
 
+/* The page never scrolls: it is one picture. A swipe across it changes city (App.jsx), so touches are the
+   page's, not the browser's. The expanded weather scrolls on its own. */
 body {
-  font-family: var(--ui-font);
+  font-family: var(--font-text);
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.wx-panel {
+  touch-action: pan-y pinch-zoom;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 button {
   font-family: inherit;
 }
 
-#scroll-track {
-  position: relative;
-  width: 100%;
-}
-
-#fade {
-  position: fixed;
-  inset: 0;
-  background: #000;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 2;
-}
-
 /* Shared pieces ---------------------------------------------------------------------------------- */
 
-/* The pill: "enter" and "back to top". */
-.pill {
-  min-height: 44px;
-  padding: 0.8rem 1.9rem;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  border-radius: 999px;
-  background: rgba(230, 227, 255, 0.06);
-  box-shadow: 0 0 18px rgba(230, 227, 255, 0.22), inset 0 0 10px rgba(230, 227, 255, 0.08);
-  color: var(--ui-white);
-  font: inherit;
+/* The connected hand: never tracked. */
+.script {
+  font-family: var(--font-script);
+  letter-spacing: normal;
+}
+
+/* Times and weather: the text face, tabular figures so a minute's change never shifts the line. */
+.meta {
+  font-family: var(--font-text);
   font-size: var(--t-meta);
-  letter-spacing: var(--track-chrome);
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
-  cursor: pointer;
-  transition: border-color 0.4s ease, box-shadow 0.4s ease;
+  font-weight: 400;
+  letter-spacing: var(--track-text);
+  font-variant-numeric: tabular-nums;
 }
 
-.pill--lg {
-  padding: 0.9rem 2.4rem;
-  font-size: 0.85rem;
-}
-
-.pill:hover {
-  border-color: rgba(255, 255, 255, 0.85);
-  box-shadow: 0 0 24px rgba(230, 227, 255, 0.4), inset 0 0 12px rgba(230, 227, 255, 0.14);
-}
-
-/* A quiet text button: "cities", "credits", "close". */
-.text-link {
-  min-height: 44px;
-  padding: 0 0.7rem;
-  border: 0;
-  background: none;
-  color: var(--ui-text-2);
-  font: inherit;
-  font-size: var(--t-meta);
-  letter-spacing: 0.12em;
-  text-shadow: var(--ui-halo);
-  cursor: pointer;
-  transition: color 0.3s ease;
-}
-
-.text-link:hover {
-  color: var(--ui-white);
-}
-
-/* One visible focus ring for everything that takes the keyboard. */
-.pill:focus-visible,
-.text-link:focus-visible,
-.sound-toggle:focus-visible,
-.sheet a:focus-visible {
-  outline: 2px solid var(--ui-lavender);
-  outline-offset: 4px;
-}
-
-/* A city's name, and the line under it (local time and weather). */
-.city-type__name,
-.drop-label__name {
-  font-size: var(--t-name);
-  font-weight: 300;
-  letter-spacing: 0.03em;
-}
-
-.city-type__meta,
-.drop-label__meta,
-.end-type__meta,
-.still__meta {
-  margin-top: 0.35em;
-  color: var(--ui-text-2);
-  font-size: var(--t-meta);
-  letter-spacing: var(--track-meta);
-}
-
-/* The city the answer names: peach, wherever the answer is set. */
-.answer-city {
-  color: var(--ui-peach);
-  text-shadow: var(--ui-halo), 0 0 18px rgba(255, 228, 216, 0.5);
-}
-
-/* The screen before "enter": the name, the question, a faint drop, and "enter" (or, while it loads,
-   what is being waited for) in one place. A dark night with a slowly drifting pastel haze: lavender,
-   peach and mist, enough to be seen, not a black void. */
-.loader {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  padding: 24px 16px;
-  overflow: hidden;
-  background: #030307;
-  text-align: center;
-}
-
-.loader::before {
-  content: '';
-  position: absolute;
-  inset: -12%;
-  z-index: -1;
-  background:
-    radial-gradient(48% 38% at 50% 44%, rgba(190, 178, 255, 0.22), transparent 72%),
-    radial-gradient(36% 30% at 62% 62%, rgba(255, 196, 172, 0.15), transparent 70%),
-    radial-gradient(42% 34% at 36% 34%, rgba(164, 202, 255, 0.14), transparent 70%);
-  animation: loader-haze 22s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-@keyframes loader-haze {
-  to {
-    transform: translate(2.5%, -2%) scale(1.07);
-  }
-}
-
-.loader__drop {
-  width: 14px;
-  height: 14px;
-  margin-bottom: 2.4rem;
-  border-radius: 50%;
-  background: radial-gradient(circle at 38% 30%, rgba(255, 255, 255, 0.75) 0 12%, rgba(214, 226, 255, 0.16) 42%, rgba(255, 200, 176, 0.22) 78%, rgba(255, 255, 255, 0.35) 100%);
-  box-shadow: 0 0 22px rgba(230, 227, 255, 0.28), 0 0 60px rgba(230, 227, 255, 0.12);
-  animation: loader-in 1.4s ease both, loader-drop 4s ease-in-out 1.4s infinite;
-}
-
-/* The type settles in over the haze index.html has already painted: up a few pixels, out of a blur. */
-@keyframes loader-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-    filter: blur(6px);
-  }
-}
-
-@keyframes loader-drop {
-  50% {
-    opacity: 0.55;
-    transform: translateY(3px);
-  }
-}
-
-.loader__title {
-  margin: 0;
-  /* The letter spacing trails the last letter; the same padding before the first keeps it centred. */
-  padding-left: 0.34em;
-  font-size: clamp(1.9rem, 1.3rem + 2.2vw, 2.9rem);
-  font-weight: 200;
-  letter-spacing: 0.34em;
-  text-shadow: 0 0 28px var(--ui-glow);
-  animation: loader-in 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
-}
-
-.loader__question {
-  margin: 0.9rem 0 0;
-  animation: loader-in 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
-  color: var(--ui-text-2);
-  font-size: clamp(0.95rem, 0.86rem + 0.35vw, 1.1rem);
-  font-weight: 300;
-  letter-spacing: 0.05em;
-}
-
-.loader__action {
-  display: grid;
-  place-items: center;
-  margin-top: 2.8rem;
-  min-height: 48px;
-}
-
-.loader__action > * {
-  grid-area: 1 / 1;
-}
-
-.loader__status {
-  margin: 0;
-  pointer-events: none; /* shares its cell with "enter", and paints above it while fading */
-  color: var(--ui-text-2);
-  font-size: var(--t-meta);
-  letter-spacing: 0.14em;
-  opacity: 0;
-  transition: opacity 0.8s ease;
-}
-
-.loader__status.is-shown {
-  opacity: 1;
-  animation: loader-status 2.4s ease-in-out 0.8s infinite;
-}
-
-@keyframes loader-status {
-  50% {
-    opacity: 0.7;
-  }
-}
-
-/* "enter" arrives: it fades in, and its glow swells once as it does. */
-.loader__enter {
-  position: relative;
-  z-index: 1;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.8s ease, visibility 0s 0.8s, border-color 0.4s ease, box-shadow 0.4s ease;
-}
-
-.loader__enter.is-ready {
-  opacity: 1;
-  visibility: visible;
-  border-color: rgba(255, 255, 255, 0.6);
-  animation: loader-arrive 2.2s ease-out 0.2s 1 both;
-  transition: opacity 0.8s ease, border-color 0.4s ease, box-shadow 0.4s ease;
-}
-
-@keyframes loader-arrive {
-  40% {
-    box-shadow: 0 0 36px rgba(230, 227, 255, 0.5), inset 0 0 14px rgba(230, 227, 255, 0.18);
-  }
-}
-
-.loader__enter.is-ready:hover {
-  border-color: rgba(255, 255, 255, 0.9);
-}
-
-.loader__note {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: max(28px, calc(env(safe-area-inset-bottom) + 16px));
-  margin: 0;
-  color: var(--ui-text-3);
-  font-size: var(--t-meta);
-  letter-spacing: 0.1em;
-  animation: loader-in 1.4s ease 0.7s both;
-}
-
-.dev-overlay {
-  position: fixed;
-  top: 8px;
-  left: 8px;
-  z-index: 100;
-  margin: 0;
-  padding: 6px 8px;
-  background: rgba(0, 0, 0, 0.6);
-  color: #9f9;
-  font: 11px/1.4 ui-monospace, Menlo, monospace;
-  white-space: pre;
-  pointer-events: none;
-}
-
-/* Beat 5: the city inside the dive drop, in the corner, set like a drop's label. */
-.city-type {
-  position: fixed;
-  left: max(24px, env(safe-area-inset-left));
-  bottom: max(24px, env(safe-area-inset-bottom));
-  z-index: 1;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  text-shadow: var(--ui-halo), 0 0 16px rgba(255, 255, 255, 0.2);
-}
-
-/* City drop labels. Placed beside each drop from the render loop (DropLabelAnchors.jsx), which sets
-   transform, opacity and alignment. A dark halo and a soft scrim behind keep them legible when a drop
-   passes in front of the square's brightest lamps. */
-.drop-label {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 1;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  white-space: nowrap;
-  color: var(--ui-white);
-  text-shadow: var(--ui-halo), 0 0 16px rgba(255, 255, 255, 0.2);
-  will-change: transform, opacity;
-}
-
-/* An indigo haze, deep at the type and gone at its edge: drops pass in front of the square's brightest
-   lamps, and the meta line has to hold up over a cream-white bokeh disc, not only over the dark. */
-.drop-label::before {
-  content: '';
-  position: absolute;
-  inset: -1.5em -2.2em;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(var(--ui-ink), 0.66), rgba(var(--ui-ink), 0.5) 45%, rgba(var(--ui-ink), 0.2) 75%, rgba(var(--ui-ink), 0) 100%);
-}
-
-.drop-label__meta {
-  color: var(--ui-lavender);
-  text-shadow: 0 0 3px rgba(var(--ui-ink), 0.9), var(--ui-halo);
-}
-
-/* The word's pencil sketch: a canvas the size of the word's area, moved and drawn from the render loop
-   (AlignmentWord.jsx). White pencil lines with a soft pastel halo. */
-.word-sketch {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 1;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.word-sketch--glow {
-  filter: drop-shadow(0 0 4px rgba(230, 227, 255, 0.55));
-}
-
-/* Beat 7 and the final screen in one column at the bottom: the answer (EndType.jsx), which comes in as
-   the rings spread and stays, above the way back and the links (BackToTop.jsx), which come once the
-   picture holds. The final screen's space is kept from the start, so the answer never moves. Under
-   #fade, so "back to top" takes it all into the black. */
-.ending-ui {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: max(3.5vh, calc(env(safe-area-inset-bottom) + 10px));
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: clamp(1.1rem, 3vh, 2rem);
-  padding: 0 16px;
-  pointer-events: none;
-}
-
-.end-type {
-  max-width: 38rem;
-  opacity: 0;
-  visibility: hidden;
-  text-align: center;
-  text-shadow: var(--ui-halo), 0 0 18px rgba(255, 255, 255, 0.22);
-}
-
-.end-type__headline {
-  font-size: clamp(1.2rem, 1rem + 1vw, 1.7rem);
-  font-weight: 300;
-  line-height: 1.35;
-  letter-spacing: 0.02em;
-  text-wrap: balance;
-}
-
-.end-type__meta {
-  margin-top: 0.7rem;
-  font-size: 0.85rem;
-  line-height: 1.6;
-}
-
-.final-screen {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.4rem;
-  width: 100%;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: auto;
-  transition: opacity 0.6s ease, visibility 0s 0.6s;
-}
-
-.final-screen.is-shown {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 1.2s ease 0.3s;
-}
-
-.final-screen__links {
-  display: flex;
-  align-items: center;
-  gap: 0.1rem;
-  color: var(--ui-text-3);
-  text-shadow: var(--ui-halo);
-}
-
-/* "share" turns peach for a moment when the link has been copied. */
-.final-screen__share.is-copied {
-  color: var(--ui-peach);
-  text-shadow: var(--ui-halo), 0 0 14px rgba(255, 210, 189, 0.5);
-}
-
-/* The captions where no city is in view (Captions.jsx), set like the answer. */
-.caption {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: max(15vh, calc(env(safe-area-inset-bottom) + 72px));
-  z-index: 1;
-  max-width: 34rem;
-  margin: 0 auto;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  text-align: center;
-  text-shadow: var(--ui-halo), 0 0 18px rgba(255, 255, 255, 0.2);
-}
-
-.caption__headline {
-  margin: 0;
-  font-size: clamp(1.15rem, 0.98rem + 0.8vw, 1.55rem);
-  font-weight: 300;
-  line-height: 1.35;
-  letter-spacing: 0.02em;
-  text-wrap: balance;
-}
-
-.caption__sub {
-  margin: 0.6rem 0 0;
-  color: var(--ui-text-2);
-  font-size: clamp(0.88rem, 0.8rem + 0.25vw, 0.98rem);
-  font-weight: 300;
-  line-height: 1.5;
-  letter-spacing: 0.03em;
-  text-wrap: balance;
-}
-
-/* After "enter", until the first scroll, and again while the picture holds on the word: a drop falling
-   down a thin line, and the words. A soft lavender haze behind keeps it legible on any frame. While held,
-   the line fills from the top as the visitor's push counts toward letting go. */
-.scroll-hint {
-  position: fixed;
-  left: 50%;
-  bottom: max(5vh, calc(env(safe-area-inset-bottom) + 18px));
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.8rem;
-  transform: translate(-50%, 6px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.6s ease, transform 0.6s ease;
-}
-
-.scroll-hint::before {
-  content: '';
-  position: absolute;
-  inset: -1.4em -2.6em;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(var(--ui-ink), 0.42), rgba(var(--ui-ink), 0) 100%);
-}
-
-.scroll-hint.is-shown {
-  opacity: 1;
-  transform: translate(-50%, 0);
-  transition: opacity 1.4s ease, transform 1.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.scroll-hint__line {
-  position: relative;
-  width: 1px;
-  height: 48px;
-  overflow: hidden;
-  background: linear-gradient(rgba(230, 227, 255, 0), rgba(230, 227, 255, 0.45));
-}
-
-.scroll-hint__fill {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(rgba(255, 210, 189, 0.4), var(--ui-peach));
-  box-shadow: 0 0 6px rgba(255, 210, 189, 0.8);
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 0.25s ease-out;
-}
-
-.scroll-hint__drop {
-  position: absolute;
-  left: -2px;
-  top: -6px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 8px rgba(230, 227, 255, 0.9);
-  animation: scroll-hint-drop 2.2s cubic-bezier(0.5, 0, 0.75, 0) infinite;
-}
-
-@keyframes scroll-hint-drop {
-  to {
-    transform: translateY(58px);
-  }
-}
-
-.scroll-hint__label {
-  padding-left: var(--track-chrome); /* the tracking trails the last letter: keep the word centred */
-  color: var(--ui-lavender);
-  font-size: var(--t-meta);
-  letter-spacing: var(--track-chrome);
-  text-shadow: var(--ui-halo), 0 0 14px rgba(230, 227, 255, 0.45);
-  white-space: nowrap;
-}
-
-/* Held on the word: the drop falls a little faster, like a nudge. */
-.scroll-hint.is-hold .scroll-hint__drop {
-  animation-duration: 1.6s;
-}
-
-/* The way through, on the right edge under the sound switch: a thin line that fills as the page is
-   scrolled, with a drop at its head. It shows how long the fall is, and where you are in it. */
-.progress-rail {
-  position: fixed;
-  top: 22vh;
-  bottom: 22vh;
-  right: calc(max(14px, env(safe-area-inset-right)) + 22px);
-  z-index: 1;
-  width: 1px;
-  transform: translateX(50%);
-  background: linear-gradient(rgba(230, 227, 255, 0), rgba(230, 227, 255, 0.2) 14%, rgba(230, 227, 255, 0.2) 86%, rgba(230, 227, 255, 0));
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.6s ease;
-}
-
-.progress-rail.is-shown {
-  opacity: 1;
-  transition: opacity 1.6s ease 0.8s;
-}
-
-.progress-rail__fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1px;
-  height: 0;
-  background: linear-gradient(rgba(230, 227, 255, 0), rgba(230, 227, 255, 0.75));
-}
-
-.progress-rail__drop {
-  position: absolute;
-  left: -2px;
-  top: 0;
-  width: 5px;
-  height: 5px;
-  margin-top: -2px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 8px rgba(230, 227, 255, 0.9), 0 0 2px rgba(var(--ui-ink), 0.6);
-}
-
-/* Sound on and off, top right, from "enter" on. A faint ring so it reads as a button on any frame. */
-.sound-toggle {
-  position: fixed;
-  top: max(14px, env(safe-area-inset-top));
-  right: max(14px, env(safe-area-inset-right));
-  z-index: 4;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 50%;
-  background: rgba(var(--ui-ink), 0.28);
-  color: var(--ui-white);
-  cursor: pointer;
-  opacity: 0;
-  visibility: hidden;
-  filter: drop-shadow(0 0 6px rgba(230, 227, 255, 0.5)) drop-shadow(0 0 2px rgba(var(--ui-ink), 0.6));
-  transition: opacity 0.6s ease, border-color 0.4s ease, visibility 0s 0.6s;
-}
-
-.sound-toggle.is-shown {
-  opacity: 0.85;
-  visibility: visible;
-  transition: opacity 1.2s ease 0.6s, border-color 0.4s ease;
-}
-
-.sound-toggle.is-shown:hover,
-.sound-toggle.is-shown:focus-visible {
-  border-color: rgba(255, 255, 255, 0.5);
-  opacity: 1;
-  transition: opacity 0.3s ease, border-color 0.4s ease;
-}
-
-/* The cities and the credits, over the last frame (CitySheet.jsx). Indigo night with the pastel haze
-   again; its own scroll area (Lenis leaves it alone: data-lenis-prevent). */
-.sheet {
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 16px max(48px, env(safe-area-inset-bottom));
-  background:
-    radial-gradient(60% 40% at 50% 20%, rgba(230, 227, 255, 0.12), transparent 72%),
-    radial-gradient(46% 34% at 66% 70%, rgba(255, 220, 204, 0.07), transparent 70%),
-    rgb(var(--ui-ink)); /* opaque: the answer and the links under it must not show through */
-  color: var(--ui-white);
-  scroll-padding-top: 72px; /* a section opened from a link clears the close button */
-  animation: sheet-in 0.5s ease both;
-}
-
-.sheet:focus {
+:focus:not(:focus-visible) {
   outline: none;
 }
 
-@keyframes sheet-in {
+.city-type__name {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: clamp(1.55rem, 2.4vw, 2.1rem);
+  font-weight: 550;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.city-type__meta {
+  margin-top: 0.22em;
+  color: var(--ui-text-2);
+  font-size: 1.05rem;
+}
+
+/* Keep the middle of the image clear. The edge shading belongs to the photograph,
+   not to the studio, which has a uniform backdrop of its own. */
+.city-type {
+  --in: 1;
+  --pad: clamp(22px, 3vw, 52px);
+  --left: max(var(--pad), env(safe-area-inset-left));
+  --right: max(var(--pad), env(safe-area-inset-right));
+  --base: max(clamp(28px, 4.2vh, 52px), calc(env(safe-area-inset-bottom) + 12px));
+  --top-shade: 17%;
+  --bottom-shade: 29%;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  color: var(--ui-white);
+  transition: color var(--dur-slow) var(--ease-soft);
+  text-shadow: 0 1px 4px rgba(var(--ui-ink), 0.48);
+}
+
+.city-type::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(to bottom, rgba(var(--ui-ink), 0.72), transparent var(--top-shade)),
+    linear-gradient(to top, rgba(var(--ui-ink), 0.92), transparent var(--bottom-shade)),
+    radial-gradient(ellipse 38% 27% at 0 100%, rgba(var(--ui-ink), 0.5), transparent);
+}
+
+.city-type.is-open::before {
+  background: rgba(var(--ui-ink), 0.68);
+  backdrop-filter: blur(22px) saturate(0.8);
+  -webkit-backdrop-filter: blur(22px) saturate(0.8);
+}
+
+.wx-corner {
+  position: absolute;
+  left: var(--left);
+  bottom: var(--base);
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  max-width: 33vw;
+}
+
+.wx-corner__deg, .wx-head__deg {
+  font-weight: 300;
+  line-height: 0.96;
+  letter-spacing: -0.055em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wx-corner__deg {
+  font-size: clamp(3.5rem, 5.6vw, 5rem);
+}
+
+.wx-corner__deg small, .wx-head__deg small {
+  font-size: 0.35em;
+  vertical-align: top;
+  line-height: 1.65;
+  padding-left: 0.06em;
+  font-weight: 400;
+}
+
+.wx-line--soft {
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+
+.wx-dot--small {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+}
+
+.wx-bar--thin {
+  width: 1.4%;
+  max-width: 5px;
+  border-radius: 3px 3px 0 0;
+  opacity: 0.6;
+}
+
+.wx-compass--bare .wx-ring__track {
+  stroke-width: 6;
+}
+
+.wx-compass--bare .wx-compass__shaft {
+  stroke-width: 7;
+}
+
+.wx-compass--bare .wx-compass__head {
+  transform: scale(1.5);
+  transform-origin: 50px 30px;
+}
+
+.wx-compass--bare .wx-compass__tail {
+  display: none;
+}
+
+/* The two controls: "more weather" at the edges, "close" in the expanded view. */
+.wx-more,
+.wx-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 1px solid rgba(var(--ui-line), 0.32);
+  border-radius: 999px;
+  background: rgba(var(--ui-ink), 0.35);
+  color: var(--ui-white);
+  font-size: var(--t-meta);
+  letter-spacing: var(--track-text);
+  text-shadow: var(--ui-halo);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background var(--dur-quick) var(--ease-out), border-color var(--dur-quick) var(--ease-out), box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.wx-more:hover,
+.wx-close:hover {
+  background: rgba(var(--ui-line), 0.14);
+  border-color: rgba(var(--ui-line), 0.6);
+  box-shadow: 0 0 22px rgba(var(--ui-line), 0.25);
+}
+
+.wx-more:focus-visible,
+.wx-close:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+  box-shadow: var(--focus-glow);
+}
+
+.wx-more,
+.wx-close {
+  position: fixed;
+  right: var(--right);
+  bottom: calc(var(--base) + 10px);
+  font-size: 1rem;
+  border-color: rgba(var(--ui-line), 0.52);
+}
+
+/* The forecast scrolls as a single surface, including on short landscape screens. */
+.wx-panel {
+  --gap: clamp(10px, 1.1vw, 16px);
+  --glass: rgba(var(--ui-ink), 0.60);
+  --edge: rgba(var(--ui-line), 0.16);
+  position: absolute;
+  top: calc(72px + env(safe-area-inset-top));
+  right: var(--right);
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  left: var(--left);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  align-content: start;
+  padding: 2px;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr 1fr 1.05fr;
+  grid-template-rows: minmax(min-content, 1.25fr) minmax(182px, 1fr) auto;
+  grid-template-areas:
+    'head  hours hours week'
+    'wind  rain  sun   week'
+    'stats stats stats stats';
+  gap: var(--gap);
+  max-width: 1500px;
+  margin: 0 auto;
+  pointer-events: auto;
+  text-shadow: 0 0 2px rgba(var(--ui-ink), 0.6), 0 0 10px rgba(var(--ui-ink), 0.35);
+  animation: wx-panel-in var(--dur-base) var(--ease-out) both;
+}
+
+/* Opacity only: a transform here would hold the fixed "close" inside the panel. */
+@keyframes wx-panel-in {
   from {
     opacity: 0;
   }
 }
 
-.sheet__body {
-  width: min(34rem, 100%);
-  margin: 0 auto;
+.wx-card {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(12px, 1.3vw, 20px);
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  background: var(--glass);
 }
 
-/* "close", on a bar that stays at the top as the sheet scrolls; the night fades in under it, so the
-   list never runs beneath the word. */
-.sheet__bar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
+.wx-panel:not(:has(.wx-card--rain)) .wx-card--wind {
+  grid-column: 1 / 3;
+}
+
+.wx-close {
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+}
+
+.wx-hours:focus-visible, .wx-panel:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.wx-head {
+  grid-area: head;
   justify-content: flex-end;
-  margin: 0 -16px;
-  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 12px;
-  background: linear-gradient(rgb(var(--ui-ink)) 62%, rgba(var(--ui-ink), 0));
+  min-height: min-content;
+}
+
+.wx-panel .wx-head .city-type__name {
+  font-size: clamp(1.7rem, 1.1rem + 1.6vw, 2.6rem);
+  font-weight: 550;
+  line-height: 1.05;
+  text-shadow: 0 0 2px rgba(var(--ui-ink), 0.6), 0 0 26px var(--ui-glow);
+}
+
+.wx-panel .wx-head .city-type__meta {
+  margin-top: 0.7em;
+}
+
+.wx-head__outlook {
+  margin: 0.9rem 0 0;
+  max-width: 26ch;
+  font-size: var(--t-body);
+  line-height: 1.5;
+  color: var(--ui-text-2);
+}
+
+.wx-head__temp {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 0.6rem;
+}
+
+.wx-head__deg {
+  font-size: clamp(3.2rem, 4.8vw, 5.4rem);
+}
+
+.wx-head__aside {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-bottom: 0.35rem;
+  color: var(--ui-text-2);
+}
+
+.wx-card--hours { grid-area: hours; }
+.wx-card--week { grid-area: week; }
+.wx-card--rain { grid-area: rain; }
+.wx-card--wind { grid-area: wind; }
+.wx-card--sun { grid-area: sun; }
+
+.wx-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+}
+
+.wx-card__title {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--t-fine);
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  text-transform: lowercase;
+  color: var(--ui-lavender);
+}
+
+.wx-card__note {
+  color: var(--ui-text-3);
+  font-size: var(--t-fine);
+}
+
+/* Charts. Grid lines and axes stay recessive; the data wears the pastels. */
+.wx-grid {
+  stroke: rgba(var(--ui-line), 0.12);
+  stroke-width: 1;
+}
+
+.wx-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wx-line--temp {
+  stroke: var(--ui-peach);
+  filter: drop-shadow(0 0 6px rgba(var(--ui-peach-rgb), 0.55));
+}
+
+.wx-cross {
+  stroke: rgba(var(--ui-shine), 0.55);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.wx-hours {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (hover: hover) {
+  .wx-hours {
+    pointer-events: auto;
+    cursor: crosshair;
+  }
+}
+
+.wx-plot {
+  position: relative;
+}
+
+.wx-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.wx-plot--temp {
+  flex: 1;
+  min-height: 60px;
+  margin: 1.1rem 0.4rem 0.5rem;
+}
+
+.wx-plot--chance {
+  height: 22%;
+  min-height: 26px;
+  margin: 0 0.4rem;
+  border-bottom: 1px solid rgba(var(--ui-line), 0.16);
+}
+
+.wx-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--ui-peach);
+  box-shadow: 0 0 0 2px rgba(var(--ui-ink), 0.55), 0 0 12px rgba(var(--ui-peach-rgb), 0.7);
+}
+
+.wx-dot--now {
+  background: var(--ui-white);
+}
+
+.wx-dot--hover {
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  background: var(--ui-white);
+}
+
+.wx-dot__label {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  font-size: var(--t-fine);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ui-white);
+}
+
+.wx-dot__label.is-start {
+  left: -3px;
+  transform: none;
+}
+
+.wx-dot__label.is-end {
+  left: auto;
+  right: -3px;
+  transform: none;
+}
+
+.wx-dot__label.is-below {
+  bottom: auto;
+  top: 12px;
+}
+
+.wx-bar {
+  position: absolute;
+  bottom: 0;
+  width: 2.6%;
+  max-width: 10px;
+  transform: translateX(-50%);
+  border-radius: 4px 4px 1px 1px;
+  background: linear-gradient(to top, rgba(var(--ui-mist-rgb), 0.45), var(--ui-mist));
+  opacity: 0.8;
+}
+
+.wx-bar.is-on {
+  opacity: 1;
+  box-shadow: 0 0 10px rgba(var(--ui-mist-rgb), 0.7);
+}
+
+.wx-axis {
+  position: relative;
+  height: 1.4em;
+  margin: 0.35rem 0.4rem 0;
+  color: var(--ui-text-3);
+  font-size: var(--t-fine);
+}
+
+.wx-axis span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.wx-axis span:first-child {
+  transform: none;
+}
+
+.wx-axis--even {
+  display: flex;
+  justify-content: space-between;
+}
+
+.wx-axis--even span {
+  position: static;
+  transform: none;
+}
+
+.wx-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin-left: 12px;
+  padding: 0.5rem 0.7rem;
+  border-radius: 12px;
+  background: rgba(var(--ui-ink), 0.82);
+  border: 1px solid var(--edge);
+  color: var(--ui-text-2);
+  font-size: var(--t-fine);
+  white-space: nowrap;
   pointer-events: none;
 }
 
-.sheet__close {
-  pointer-events: auto;
+.wx-tip.is-left {
+  transform: translateX(calc(-100% - 24px));
 }
 
-.sheet__title {
-  margin: 0 0 1.6rem;
-  padding-left: 0.34em;
-  font-size: 1.1rem;
-  font-weight: 200;
-  letter-spacing: 0.34em;
+.wx-tip strong {
+  color: var(--ui-white);
+  font-weight: 600;
+}
+
+.wx-nowcast {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.wx-plot--nowcast {
+  flex: 1;
+  min-height: 36px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  border-bottom: 1px solid rgba(var(--ui-line), 0.16);
+}
+
+.wx-col {
+  flex: 1;
+  border-radius: 4px 4px 1px 1px;
+  background: linear-gradient(to top, rgba(var(--ui-mist-rgb), 0.35), var(--ui-mist));
+  box-shadow: 0 0 10px rgba(var(--ui-mist-rgb), 0.25);
+}
+
+.wx-plot__note {
+  position: absolute;
+  inset: 0 0 auto;
+  top: 30%;
   text-align: center;
-  text-shadow: 0 0 28px var(--ui-glow);
-}
-
-.sheet__title:not(:first-child) {
-  margin-top: 3.4rem;
-}
-
-/* What this is: set like the answer's meta, larger, in a comfortable measure. */
-.sheet__about {
   color: var(--ui-text-2);
-  font-size: 0.95rem;
-  font-weight: 300;
-  line-height: 1.75;
-  letter-spacing: 0.02em;
-  text-wrap: pretty;
 }
 
-.sheet__about p {
-  margin: 0 0 1.1em;
-}
-
-.sheet__credit {
-  color: var(--ui-text-3);
-  font-size: var(--t-fine);
-  line-height: 1.7;
-  letter-spacing: 0.04em;
-}
-
-.sheet__credit p {
-  margin: 0 0 1.1em;
-}
-
-.sheet__credit a {
-  color: var(--ui-text-2);
-  text-underline-offset: 2px;
-}
-
-/* The ten cities, as they are right now: the sheet's list and the still page's. */
-.city-list {
-  display: grid;
-  gap: 0.2rem;
+.wx-week {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.city-list li {
+.wx-week__row {
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: baseline;
-  gap: 0.2rem 1.2rem;
-  padding: 0.55rem 0;
-}
-
-.city-list__name {
-  font-size: 1rem;
-  font-weight: 300;
-  letter-spacing: 0.03em;
-}
-
-.city-list__meta {
+  grid-template-columns: 3.2em 2.6em 2em 1fr 2em;
+  align-items: center;
+  gap: 0.45rem;
   color: var(--ui-text-2);
-  font-size: var(--t-meta);
-  letter-spacing: var(--track-meta);
+}
+
+.wx-week__day {
+  color: var(--ui-white);
+}
+
+.wx-week__rain {
+  color: var(--ui-mist);
+  font-size: var(--t-fine);
+}
+
+.wx-week__lo {
   text-align: right;
+  color: var(--ui-text-3);
 }
 
-.city-list li.is-answer .city-list__name {
-  color: var(--ui-peach);
-  text-shadow: 0 0 14px rgba(255, 228, 216, 0.45);
+.wx-week__track {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(var(--ui-line), 0.1);
 }
 
-/* The still page (prefers-reduced-motion, no WebGL): the frame, the question and its answer, the cities. */
-.still {
-  min-height: 100vh;
-  padding-bottom: 12vh;
-  background: radial-gradient(70% 40% at 50% 78vh, rgba(230, 227, 255, 0.1), transparent 70%), #030307;
+.wx-week__range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--ui-mist), var(--ui-lavender), var(--ui-peach));
+  box-shadow: 0 0 10px rgba(var(--ui-line), 0.35);
 }
 
-.still__frame {
-  margin: 0;
+.wx-week__now {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--ui-white);
+  box-shadow: 0 0 0 2px rgba(var(--ui-ink), 0.6), 0 0 10px var(--ui-white);
 }
 
-.still__frame img {
-  display: block;
+.wx-wind {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.wx-compass {
+  position: relative;
+  flex: none;
+  height: 100%;
+  max-height: 128px;
+  aspect-ratio: 1;
+}
+
+.wx-compass svg {
   width: 100%;
-  height: 72vh;
-  object-fit: cover;
-  object-position: 50% 30%; /* the drop sits in the upper third: keep it clear of the top edge */
+  height: 100%;
 }
 
-.still__head {
-  margin: 8vh 16px 0;
-  text-align: center;
+.wx-tick {
+  stroke: rgba(var(--ui-line), 0.35);
+  stroke-width: 1;
 }
 
-.still__word {
+.wx-compass__shaft {
+  stroke: var(--ui-lavender);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.wx-compass__head {
+  fill: var(--ui-white);
+  filter: drop-shadow(0 0 4px rgba(var(--ui-line), 0.9));
+}
+
+.wx-compass__tail {
+  fill: none;
+  stroke: var(--ui-lavender);
+  stroke-width: 1.5;
+}
+
+.wx-compass__pt {
+  position: absolute;
+  font-size: var(--t-fine);
+  color: var(--ui-text-3);
+  transform: translate(-50%, -50%);
+}
+
+.wx-compass__pt--N { left: 50%; top: 2%; }
+.wx-compass__pt--S { left: 50%; top: 98%; }
+.wx-compass__pt--E { left: 98%; top: 50%; }
+.wx-compass__pt--W { left: 2%; top: 50%; }
+
+.wx-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
   margin: 0;
-  padding-left: 0.34em;
-  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.3rem);
-  font-weight: 200;
-  letter-spacing: 0.34em;
-  text-shadow: 0 0 28px var(--ui-glow);
 }
 
-.still__question {
-  margin: 0.8rem 0 0;
-  color: var(--ui-text-2);
-  font-weight: 300;
-  letter-spacing: 0.05em;
-}
-
-.still__answer {
-  width: min(34rem, calc(100% - 32px));
-  margin: 5vh auto 6vh;
-  text-align: center;
-}
-
-.still__headline {
-  margin: 0;
-  font-size: clamp(1.15rem, 0.98rem + 0.8vw, 1.5rem);
-  font-weight: 300;
-  line-height: 1.35;
-  text-wrap: balance;
-}
-
-.still__meta {
-  margin: 0.8rem 0 0;
-  font-size: 0.85rem;
-}
-
-.still .city-list {
-  width: min(420px, calc(100% - 32px));
-  margin: 0 auto;
-}
-
-.still__credit {
-  width: min(420px, calc(100% - 32px));
-  margin: 8vh auto 0;
+.wx-fact dt {
   color: var(--ui-text-3);
   font-size: var(--t-fine);
-  line-height: 1.7;
-  letter-spacing: 0.04em;
 }
 
-.still__credit p {
-  margin: 0 0 1.2em;
+.wx-fact dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.still__credit a {
-  color: inherit;
+.wx-ring__track {
+  fill: none;
+  stroke: rgba(var(--ui-line), 0.14);
+  stroke-width: 4;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .loader::before,
-  .loader__drop,
-  .loader__status.is-shown,
-  .loader__enter.is-ready,
-  .scroll-hint__drop,
-  .sheet {
-    animation: none;
-  }
+.wx-ring__fill {
+  fill: none;
+  stroke: var(--ui-lavender);
+  stroke-width: 4;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px rgba(var(--ui-line), 0.7));
 }
 
-/* ?bench only. */
-.bench-status {
-  position: fixed;
-  top: 8px;
-  right: 8px;
-  z-index: 100;
-  font: 11px/1.4 ui-monospace, Menlo, monospace;
-  color: #9f9;
-  pointer-events: none;
+.wx-sun {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: visible;
 }
 
-.bench-panel {
-  position: fixed;
-  inset: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
-  z-index: 200;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 16px;
-  background: rgba(0, 0, 0, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  font: 12px/1.5 ui-monospace, Menlo, monospace;
+.wx-sun__path {
+  fill: none;
+  stroke: rgba(var(--ui-line), 0.25);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 5;
 }
 
-.bench-panel h2 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
+.wx-sun__note {
+  margin: -2.6rem 0 1.4rem;
+  text-align: center;
+  color: var(--ui-text-2);
 }
 
-.bench-panel p {
-  margin: 0 0 12px;
-  opacity: 0.8;
+.wx-sun__times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.3rem;
+  color: var(--ui-text-2);
 }
 
-.bench-panel table {
-  border-collapse: collapse;
+.wx-stats {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: var(--gap);
+}
+
+.wx-stat {
+  gap: 0.35rem;
+  padding: clamp(10px, 1vw, 16px);
+  border-radius: 18px;
+}
+
+.wx-stat .wx-card__note {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.bench-panel th,
-.bench-panel td {
-  padding: 2px 10px 2px 0;
-  text-align: right;
+.wx-stat__big {
+  font-size: clamp(1.5rem, 1.1rem + 1vw, 2.1rem);
+  font-weight: 300;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
-.bench-panel th:first-child,
-.bench-panel td:first-child,
-.bench-panel th:nth-child(2),
-.bench-panel td:nth-child(2) {
-  text-align: left;
+.wx-stat__big small {
+  margin-left: 0.25em;
+  font-size: var(--t-fine);
+  font-weight: 400;
+  color: var(--ui-text-2);
 }
 
-.bench-panel tr.is-bad td {
-  color: #f99;
+.wx-ring {
+  position: relative;
+  display: block;
+  width: clamp(44px, 3.6vw, 56px);
+  aspect-ratio: 1;
 }
 
-.bench-panel tbody tr:last-child td {
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
-  font-weight: 600;
-}
-
-.bench-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0 10px;
-}
-
-.bench-actions button {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: none;
-  color: #fff;
-  font: inherit;
-}
-
-.bench-panel textarea {
+.wx-ring svg {
   width: 100%;
-  box-sizing: border-box;
-  background: #000;
-  color: #ccc;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  font: 11px/1.4 ui-monospace, Menlo, monospace;
+  height: 100%;
+}
+
+.wx-ring__value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  .wx-panel {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: max-content minmax(200px, 1fr) minmax(186px, 0.8fr) auto;
+    grid-template-areas:
+      'head  head  week'
+      'hours hours week'
+      'wind  rain  sun'
+      'stats stats stats';
+  }
+
+  .wx-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .wx-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
+    grid-template-areas: none;
+    gap: 10px;
+  }
+
+  .wx-panel .wx-card, .wx-panel .wx-stats,
+  .wx-panel:not(:has(.wx-card--rain)) .wx-card--wind {
+    grid-area: auto;
+  }
+
+  .wx-card { padding: 16px; }
+  .wx-head { min-height: auto; }
+  .wx-card--hours { min-height: 220px; }
+  .wx-card--week { min-height: 295px; }
+  .wx-card--rain { min-height: 120px; }
+  .wx-card--sun, .wx-card--wind { min-height: 202px; }
+  .wx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wx-axis .is-minor, .wx-wide { display: none; }
+}
+
+/* By day: ink on paper. The glass turns to frosted white, the pastels to their deeper selves. ------- */
+
+:root[data-tone='day'] {
+  --ui-white: #1d1e26;
+  --ui-lavender: #5e5f8f;
+  --ui-peach: #b9603a;
+  --ui-mist: #3f6fb0;
+  --ui-text-2: #474958;
+  --ui-text-3: #666878;
+  --ui-line: 52, 54, 84;
+  --ui-peach-rgb: 185, 96, 58;
+  --ui-mist-rgb: 63, 111, 176;
+  --ui-shine: 255, 255, 255;
+  --ui-ink: 250, 249, 246;
+  --ui-halo: 0 0 2px rgba(var(--ui-ink), 0.9), 0 0 8px rgba(var(--ui-ink), 0.7);
+  --ui-glow-white: 0 0 0 transparent;
+  --focus-ring: 2px solid #5e5f8f;
+  --focus-glow: 0 0 0 5px rgba(94, 95, 143, 0.16);
+}
+
+:root[data-tone='day'] .wx-panel {
+  --glass: rgba(var(--ui-ink), 0.66);
+  --edge: rgba(var(--ui-line), 0.14);
+}
+
+:root[data-tone='day'] .wx-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 18px 50px -24px rgba(40, 42, 70, 0.35);
+}
+
+:root[data-tone='day'] .city-type.is-open::before {
+  background: rgba(var(--ui-ink), 0.55);
+}
+
+.stage {
+  position: fixed !important;
+  inset: 0;
+  transition: opacity 0.65s var(--ease-soft);
+}
+
+.stage.is-veiled { opacity: 0; transition-duration: 0.34s; }
+
+.wordmark {
+  position: absolute;
+  left: var(--left);
+  top: calc(16px + env(safe-area-inset-top));
+  font-family: var(--font-script);
+  font-size: 1.55rem;
+  font-weight: 400;
+}
+
+.credit {
+  position: absolute;
+  top: calc(32px + env(safe-area-inset-top));
+  right: var(--right);
+  margin: 0;
+  color: var(--ui-text-2);
+  font-size: var(--t-fine);
+  text-align: right;
+  pointer-events: auto;
+}
+
+.credit a { color: inherit; text-underline-offset: 3px; white-space: nowrap; }
+.credit a:hover { color: var(--ui-white); }
+
+.cities {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--base) + 10px);
+  transform: translateX(-50%);
+  display: flex;
+  gap: clamp(0.75rem, 1.6vw, 1.75rem);
+  pointer-events: auto;
+}
+
+.city-type.is-open .cities { visibility: hidden; }
+.cities__item {
+  position: relative;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(var(--ui-shine), 0.79);
+  font: 500 1.075rem var(--font-text);
+  white-space: nowrap;
+  text-shadow: inherit;
+  cursor: pointer;
+  transition: color var(--dur-quick) ease;
+}
+
+:where(:root[data-tone='day']) .cities__item { color: var(--ui-text-2); }
+.cities .cities__item:hover,
+.cities .cities__item[aria-current='true'] { color: var(--ui-white); }
+
+.cities__item::after {
+  content: '';
+  position: absolute;
+  inset: auto 0.5rem 0;
+  height: 2px;
+  background: var(--ui-peach);
+  transform: scaleX(0);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.cities__item[aria-current='true']::after { transform: scaleX(1); }
+.cities__item:focus-visible, .credit a:focus-visible { outline: var(--focus-ring); }
+.wx-note { margin-top: 0.3em; font-size: var(--t-fine); }
+
+.switching {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ui-text-2);
+  pointer-events: none;
+  animation: wx-panel-in 0.4s 0.55s both;
+}
+
+/* Before the first model is up: the name on the backdrop, breathing. */
+.loader {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: #0b0d14;
+  color: #fff;
+  transition: opacity var(--dur-slow) var(--ease-soft), visibility 0s linear var(--dur-slow);
+}
+
+.loader.is-done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loader__name {
+  text-align: center;
+  font-family: var(--font-script);
+  font-size: var(--t-title);
+  font-weight: 300;
+  animation: loader-breathe 2.4s var(--ease-soft) infinite alternate;
+}
+
+.loader__note {
+  margin-top: 1rem;
+  color: #ccd5e0;
+  font-size: var(--t-meta);
+  letter-spacing: var(--track-label);
+  text-align: center;
+}
+
+@keyframes loader-breathe {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* No WebGL: the weather still reads, on the plain backdrop. */
+.no-model {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  color: var(--ui-text-2);
+  font-size: var(--t-body);
+  text-align: center;
+}
+
+@media (max-width: 930px) {
+  .city-type { --top-shade: 27%; --bottom-shade: 24%; }
+  .cities { top: calc(58px + env(safe-area-inset-top)); bottom: auto; gap: 1.3rem; }
+  .wx-corner { max-width: calc(100vw - var(--left) - var(--right) - 135px); }
+}
+
+@media (max-width: 640px) {
+  .city-type {
+    --pad: 16px;
+    --base: max(22px, calc(env(safe-area-inset-bottom) + 12px));
+  }
+  .credit { top: calc(23px + env(safe-area-inset-top)); max-width: calc(100% - 105px); }
+  .credit__more { display: none; }
+  .wordmark { font-size: 1.15rem; top: calc(13px + env(safe-area-inset-top)); }
+  .cities { gap: 0.9rem; }
+  .cities__item { font-size: 1rem; }
+  .wx-more { bottom: calc(var(--base) + 2px); padding: 0 0.85rem; font-size: 0.95rem; }
+  .wx-corner { gap: 0.7rem; max-width: calc(100vw - var(--left) - var(--right) - 118px); }
+  .wx-corner__deg { font-size: clamp(2.4rem, 12vw, 3.4rem); }
+  .wx-corner .city-type__meta { font-size: 0.92rem; }
+  .wx-corner .city-type__name { font-size: 1.4rem; }
+  .wx-corner__deg small { display: none; }
+}
+
+@media (max-width: 375px) {
+  .credit { top: calc(14px + env(safe-area-inset-top)); line-height: 1.35; }
+  .cities__item { min-width: 44px; padding-inline: 0.25rem; }
+  .cities { gap: 0.45rem; top: calc(62px + env(safe-area-inset-top)); }
+  .wx-more { padding: 0 0.7rem; }
+  .wx-more svg { display: none; }
+  .wx-corner { max-width: calc(100vw - 126px); gap: 0.45rem; }
+  .wx-corner .city-type__name { font-size: 1.2rem; }
+}
+
+@media (max-height: 520px) {
+  .city-type { --top-shade: 38%; --bottom-shade: 38%; --base: 14px; }
+  .wx-panel { top: 60px; bottom: 66px; }
+  .wx-close { bottom: 12px; }
+}
+
+/* Leave the skyline clear between the two corners on short screens. */
+@media (max-height: 675px) and (max-width: 930px) {
+  .cities { top: calc(49px + env(safe-area-inset-top)); }
+  .credit { top: calc(12px + env(safe-area-inset-top)); }
+  .wordmark { top: calc(8px + env(safe-area-inset-top)); }
+}
+
+@media (max-height: 675px) and (min-width: 540px) and (max-width: 930px) {
+  .cities { top: calc(58px + env(safe-area-inset-top)); left: var(--left); transform: none; gap: 0.55rem; }
+  .cities__item { padding-inline: 0.25rem; }
+  .credit__more { display: none; }
+}
+
+@media (max-width: 460px) {
+  .cities { gap: 0; width: min(96vw, 380px); justify-content: space-between; }
+  .cities__item { padding-inline: 2px; min-width: 44px; font-size: clamp(0.875rem, 4.2vw, 1rem); }
+}
+
+/* Keep the credit and city buttons either side of the mast, including camera drift. */
+@media (max-width: 640px) {
+  .credit--tokyo { line-height: 1.25; }
+}
+@media (max-height: 840px) and (min-width: 480px) and (max-width: 930px) {
+  .city-type:has(.credit--tokyo) .wordmark { top: calc(8px + env(safe-area-inset-top)); }
+  .city-type:has(.credit--tokyo) .cities {
+    top: calc(58px + env(safe-area-inset-top));
+    left: var(--left);
+    transform: none;
+    gap: 0.55rem;
+  }
+  .city-type:has(.credit--tokyo) .cities__item { padding-inline: 0.25rem; }
+  .credit--tokyo { top: calc(10px + env(safe-area-inset-top)); line-height: 1.25; }
+}
+@media (max-height: 800px) and (min-width: 480px) and (max-width: 1250px) {
+  .credit--tokyo .credit__more { display: none; }
+  .credit--tokyo { max-width: min(29vw, 15.5rem); }
+}
+@media (max-height: 555px) and (max-width: 479px) {
+  .city-type:has(.credit--tokyo) .cities { top: auto; bottom: calc(var(--base) + 80px); }
+}
+
+@media (max-height: 360px) and (max-width: 479px) {
+  .credit--tokyo { top: calc(4px + env(safe-area-inset-top)); max-width: 7.5rem; line-height: 1.05; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader__name, .wx-panel { animation: none; }
+  .stage, .stage.is-veiled, .cities__item::after { transition-duration: 0.12s; }
+}
+
+/* The longer elevation credit wraps to two lines on phones. Keep the
+   arch clear of the city row on short landscape screens. */
+@media (max-width: 540px) {
+  :is(.credit--sydney,.credit--mecca) { top: calc(12px + env(safe-area-inset-top)); line-height: 1.25; }
+}
+@media (min-width: 480px) and (max-width: 640px) {
+  .city-type:has(.credit--tokyo) .cities { gap: 0.1rem; }
+  .city-type:has(.credit--tokyo) .cities__item { font-size: 0.92rem; min-width: 44px; }
+}
+@media (min-width: 540px) and (max-width: 930px) and (max-height: 680px) {
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities {
+    top: auto;
+    bottom: calc(var(--base) + 2px);
+    left: 53%;
+    transform: translateX(-50%);
+    gap: clamp(0px, 3vw - 16px, 0.85rem);
+  }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities__item {
+    padding-inline: 2px;
+    min-width: 44px;
+    font-size: clamp(0.875rem, 2.6vw, 1rem);
+  }
+}
+
+/* Six names on one line, with the existing 44px touch height. */
+@media (max-width: 1100px) {
+  .cities { gap: 0.38rem; }
+  .cities__item { padding-inline: 0.3rem; }
+}
+@media (max-width: 510px) {
+  .cities {
+    gap: 0;
+    width: min(96vw, 410px);
+    justify-content: space-between;
+  }
+  .cities__item { min-width: 44px; padding-inline: 1px; font-size: clamp(13px, 3.85vw, 16px); }
+}
+@media (min-width: 540px) and (max-width: 639px) and (max-height: 680px) {
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities__item {
+    padding-inline: 0;
+    font-size: 13px;
+  }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-more { padding-inline: 10px; }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-more svg { display: none; }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-corner__deg { font-size: 2.35rem; }
+}
+@media (min-width: 480px) and (max-width: 510px) {
+  .city-type:has(.credit--tokyo) .cities { width: auto; }
+}
+@media (max-height: 520px) {
+  .credit--mecca { top: calc(6px + env(safe-area-inset-top)); }
+}
+@media (min-width: 700px) and (max-width: 930px) and (min-height: 681px) {
+  .city-type:has(.credit--mecca) .cities { top: calc(47px + env(safe-area-inset-top)); }
+  .credit--mecca { top: calc(18px + env(safe-area-inset-top)); }
+}
+@media (min-width: 480px) and (max-width: 510px) and (max-height: 800px) {
+  .credit--tokyo { max-width: 52vw; }
 }

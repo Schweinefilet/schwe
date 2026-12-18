@@ -1,147 +1,286 @@
-#!/usr/bin/env node
-// Headless check of the whole film, once per ending: starts the dev server, clicks "enter", walks
-// every beat forward and back, and checks beat labels, the freeze and its rewind, the ending's text,
-// the video decoder budget, and page errors. With the sky as the content source: every drawn city's sky
-// is prepared before "enter" appears, and no video ever decodes. Exit code 1 on any failure.
-//
-// Headless Chrome renders in software, so frame rates here mean nothing; use ?bench on real devices.
-//
-// Env: CHROME=/path/to/chrome (default: the macOS Google Chrome app).
+// Browser integration tests. Use the development server for Three's GPU resource counters.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { PerspectiveCamera, Vector3, MathUtils } from 'three'
+import { framing } from '../src/city/real/camera.js'
+import { SAILS, sailSurface } from '../src/city/real/opera.js'
+import { bridgePoint, chords } from '../src/city/real/harbourBridge.js'
+import { SKYTREE } from '../src/city/real/skytree.js'
+import { fixClock, fixtureRoutes } from './shots.mjs'
 
-import { createServer } from 'vite'
-import puppeteer from 'puppeteer-core'
-
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-
-const CASES = [
-  { name: 'natural (live weather)', query: '' },
-  { name: 'raining now', query: '?rain=mumbai', kind: 'now', city: 'mumbai', text: ['it’s raining hardest in Mumbai'] },
-  { name: 'rain soon', query: '?rain=london@40', kind: 'soon', city: 'london', text: ['rain reaches London in about 40 min'] },
-  { name: 'rain imminent', query: '?rain=london@5', kind: 'soon', city: 'london', text: ['rain is about to reach London'] },
-  { name: 'nowhere', query: '?rain=none', kind: 'none', text: ['dry in all ten cities'] },
-  { name: 'weather not read', query: '?rain=unknown', kind: 'unknown', text: ['the weather couldn’t be read just now'] },
-]
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-async function runCase(browser, base, c) {
-  const page = await browser.newPage()
-  await page.setViewport({ width: 960, height: 600 })
-  const failures = []
-  const check = (ok, msg) => ok || failures.push(msg)
-  const pageErrors = []
-  page.on('pageerror', (e) => pageErrors.push(e.message))
-
-  await page.goto(base + c.query, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('.loader__enter.is-ready', { timeout: 15000 })
-  // Sky mode (skyReady exists): "enter" should wait for the skies, not appear on the 6 s cap.
-  const skyMode = await page.evaluate(() => typeof window.__schwe?.skyReady === 'function')
-  if (skyMode) check(await page.evaluate(() => window.__schwe.skyReady()), 'enter appeared before the city skies were prepared')
-  await sleep(900) // the button fades in
-  await page.click('.loader__enter')
-  await page.waitForFunction(() => window.__schwe?.state.beat === 'rain', { timeout: 10000 })
-
-  // Watch the decoder budget on every frame for the rest of the run.
-  await page.evaluate(() => {
-    window.__budget = { max: 0, over: 0 }
-    const watch = () => {
-      const n = window.__schwe.liveCount()
-      window.__budget.max = Math.max(window.__budget.max, n)
-      if (n > window.__schwe.quality.decoders) window.__budget.over++
-      requestAnimationFrame(watch)
-    }
-    requestAnimationFrame(watch)
+const { chromium } = createRequire(import.meta.url)('playwright')
+const url = process.argv[2] || 'http://localhost:5173/'
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, args: ['--ignore-gpu-blocklist'] })
+const errors = []
+const at = '2026-11-22T17:00:00Z'
+async function open(query, { motion = 'reduce', failure = false, touch = false, city = 'new-york' } = {}) {
+  const page = await browser.newPage({
+    reducedMotion: motion,
+    viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    hasTouch: touch,
+    isMobile: touch,
+    deviceScaleFactor: touch ? 3 : 1,
   })
-
-  const labels = await page.evaluate(() => Object.entries(window.__schwe.tl.labels).sort((a, b) => a[1] - b[1]))
-  const beats = labels.filter(([name]) => name !== 'end')
-  const end = labels.find(([name]) => name === 'end')[1]
-  const mid = (i) => (beats[i][1] + (beats[i + 1]?.[1] ?? end)) / 2
-  const goto = async (t, wait = 600) => {
-    await page.evaluate((t) => window.__schwe.goto(t), t)
-    await sleep(wait)
-  }
-  const read = () =>
-    page.evaluate(() => ({
-      beat: window.__schwe.state.beat,
-      timeScale: window.__schwe.uniforms.uTimeScale.value,
-      rain: window.__schwe.state.rainCity,
-      dive: window.__schwe.state.diveCity,
-      endOpacity: Number(document.querySelector('.end-type').style.opacity || 0),
-      endText: [...document.querySelector('.end-type').children].map((el) => el.textContent).join(' / '),
-    }))
-
-  // Forward through every beat. At the word, time has frozen (the 1.5 s freeze, well past).
-  for (let i = 1; i < beats.length; i++) {
-    await goto(mid(i))
-    const s = await read()
-    check(s.beat === beats[i][0], `forward: expected beat ${beats[i][0]} at ${mid(i).toFixed(2)}, got ${s.beat}`)
-    if (beats[i][0] === 'align') {
-      await sleep(1200)
-      check((await read()).timeScale < 0.01, 'time did not freeze')
+  page.on('pageerror', (e) => {
+    if (failure && e.message.includes('Could not load /models/' + city + '.glb')) return
+    errors.push(e.message)
+  })
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !failure) errors.push(m.text())
+  })
+  await fixClock(page, at)
+  await fixtureRoutes(page, at, 'rain')
+  if (failure) await page.route('**/models/*.glb', (route) => route.abort())
+  await page.goto(url + '?' + query + '#' + city)
+  await page.waitForSelector('.loader.is-done', { state: 'attached' })
+  if (!failure) await page.waitForSelector('canvas')
+  return page
+}
+async function select(page, name) {
+  await page.getByRole('button', { name, exact: true }).click()
+  await page.waitForFunction((name) => document.querySelector('h1')?.textContent === name && !document.querySelector('.is-veiled'), name)
+}
+async function swipe(page, x, y, dx, dy) {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    for (let i = 0; i <= 10; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: i ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: x + dx * i / 10, y: y + dy * i / 10 }],
+      })
+      await page.waitForTimeout(22)
     }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await cdp.detach()
   }
-
-  // The ending: the rain falls again, slowly (SPLASH.rainAgain eases over 3 s).
-  await goto(end - 1.1, 3500)
-  const e = await read()
-  const slow = await page.evaluate(() => window.__schwe.splash.rainAgain.timeScale)
-  check(Math.abs(e.timeScale - slow) < 0.25 * slow, `rain not falling slowly at the end (time scale ${e.timeScale.toFixed(2)}, expected ${slow})`)
-  check(e.endOpacity > 0.99, `ending text not shown (opacity ${e.endOpacity})`)
-  if (c.kind) check(e.rain?.kind === c.kind, `ending kind: expected ${c.kind}, got ${e.rain?.kind}`)
-  if (c.city) check(e.rain?.city === c.city, `ending city: expected ${c.city}, got ${e.rain?.city}`)
-  for (const t of c.text ?? []) check(e.endText.includes(t), `ending text missing "${t}": "${e.endText}"`)
-  if (!c.text) check(e.endText.trim().length > 0, 'ending text empty')
-  check(!e.rain?.city || e.rain.city !== e.dive, `dive city equals ending city (${e.dive})`)
-
-  // Back through every beat to the top: the text leaves and time runs again.
-  for (let i = beats.length - 1; i >= 0; i--) {
-    await goto(i === 0 ? beats[0][1] : mid(i))
-    const s = await read()
-    check(s.beat === beats[i][0], `rewind: expected beat ${beats[i][0]}, got ${s.beat}`)
-    if (beats[i][0] === 'align') check(s.endOpacity === 0, 'ending text still visible after rewinding to align')
-  }
-  await sleep(1800)
-  check((await read()).timeScale > 0.99, 'time did not resume after rewinding above the freeze')
-
-  const budget = await page.evaluate(() => window.__budget)
-  check(budget.over === 0, `video decoders over budget on ${budget.over} frames`)
-  if (skyMode) check(budget.max === 0, `sky mode decoded video (${budget.max} live)`)
-  check(pageErrors.length === 0, `page errors: ${pageErrors.join('; ')}`)
-
-  const source = skyMode ? `sky (${(await page.evaluate(() => window.__schwe.skyStats())).cities.length} cities)` : 'footage'
-  const summary = `${e.rain?.kind ?? '?'}${e.rain?.city ? ` ${e.rain.city}` : ''}, dive ${e.dive}, ${source}, max live video ${budget.max}`
-  await page.close()
-  return { failures, summary, ending: e.endText.trim() }
 }
 
-const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
-await server.listen()
-const base = server.resolvedUrls.local[0]
-const browser = await puppeteer.launch({
-  executablePath: CHROME,
-  headless: 'new',
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-})
+async function checkTokyoCredit(page, width, height) {
+  const credit = page.locator('.credit a[href="https://www.mlit.go.jp/plateau/"]')
+  assert.equal(await credit.innerText(), 'PLATEAU')
+  const rects = await page.evaluate(() => {
+    const range = document.createRange()
+    range.selectNodeContents(document.querySelector('.credit'))
+    return [...range.getClientRects(), document.querySelector('.cities').getBoundingClientRect()].map(r => r.toJSON())
+  })
+  const { at, fov, bearing, elevation, distance } = framing('tokyo', width / height)
+  const camera = new PerspectiveCamera(fov, width / height, 35, 120000)
+  const focus = new Vector3(at[0], at[1], -at[2])
+  for (const yaw of [-1.65, 0, 1.65]) for (const pitch of [-0.18, 0.18]) {
+    camera.position.setFromSphericalCoords(distance, MathUtils.degToRad(90 - elevation - pitch), -MathUtils.degToRad(bearing + yaw)).add(focus)
+    camera.lookAt(focus)
+    camera.updateMatrixWorld()
+    const tip = new Vector3(SKYTREE[0], 634, SKYTREE[1]).project(camera)
+    const x = width * (1 + tip.x) / 2
+    const y = height * (1 - tip.y) / 2
+    assert.ok(!rects.some(r => r.left < x + 3 && r.right > x - 3 && r.top < y + 3 && r.bottom > y - 3), `Skytree obscured at ${width} × ${height}`)
+  }
+}
 
-let failed = 0
-try {
-  for (const c of CASES) {
-    const t0 = Date.now()
-    try {
-      const r = await runCase(browser, base, c)
-      const ok = r.failures.length === 0
-      if (!ok) failed++
-      console.log(`${ok ? '✓' : '✖'} ${c.name.padEnd(24)} ${((Date.now() - t0) / 1000).toFixed(0)}s  ${r.summary}\n    "${r.ending}"`)
-      for (const f of r.failures) console.log(`    - ${f}`)
-    } catch (err) {
-      failed++
-      console.log(`✖ ${c.name}: ${err.message}`)
+// Nothing of the interface may cover the shells, the arch or the pylons, at either end of the drift.
+async function checkHarbourClear(page, width, height) {
+  assert.equal(await page.locator('.credit a[href*="spatial.nsw.gov.au"], .credit a[href*="nsw.gov.au"]').count(), 1, 'NSW credit')
+  const rects = await page.evaluate(() => ['.wordmark', '.credit', '.cities', '.wx-corner', '.wx-more'].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()))
+  const points = [
+    ...SAILS.flatMap((row) => { const { at, world } = sailSurface(row); return [world(at(0, 1), 1), world(at(1, 1), 1), world(at(0, 0), 1), world(at(0, 0), -1)] }),
+    ...[-296, 296].flatMap((s) => [-28, 28].flatMap((x) => [bridgePoint(s, x, 0), bridgePoint(s, x, 89)])),
+    ...[-200, -100, 0, 100, 200].map((s) => bridgePoint(s, 0, chords(s)[1])),
+  ]
+  const { at, fov, bearing, elevation, distance } = framing('sydney', width / height)
+  const camera = new PerspectiveCamera(fov, width / height, 35, 120000)
+  const focus = new Vector3(at[0], at[1], -at[2])
+  for (const yaw of [-1.65, 0, 1.65]) for (const pitch of [-0.18, 0.18]) {
+    camera.position.setFromSphericalCoords(distance, MathUtils.degToRad(90 - elevation - pitch), -MathUtils.degToRad(bearing + yaw)).add(focus)
+    camera.lookAt(focus)
+    camera.updateMatrixWorld()
+    for (const point of points) {
+      const p = new Vector3(...point).project(camera)
+      const x = width * (1 + p.x) / 2, y = height * (1 - p.y) / 2
+      assert.ok(x > 0 && x < width && !rects.some((r) => r.left < x + 4 && r.right > x - 4 && r.top < y + 4 && r.bottom > y - 4), `landmark obscured at ${width} × ${height}: ${point.map(Math.round)} at ${Math.round(x)},${Math.round(y)}`)
     }
   }
+}
+
+async function layout(page, width, height, name = 'New York') {
+  await page.setViewportSize({ width, height })
+  await page.waitForTimeout(350)
+  const faults = await page.evaluate(() => {
+    const selectors = ['.wordmark', '.cities', '.wx-corner', '.wx-more', '.credit']
+    const rects = selectors.map((s) => document.querySelector(s).getBoundingClientRect())
+    const errors = []
+    rects.forEach((r, i) => {
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) errors.push(selectors[i])
+      for (let j = 0; j < i; j++) {
+        const a = rects[j]
+        if (a.right > r.left && a.left < r.right && a.bottom > r.top && a.top < r.bottom) errors.push([selectors[j], selectors[i]])
+      }
+    })
+    return errors
+  })
+  assert.deepEqual(faults, [], 'overlap or overflow at ' + width + ' ' + JSON.stringify(faults))
+  if (name==='Mecca') {
+    const rects=await page.evaluate(()=>['.wordmark','.credit','.cities','.wx-corner','.wx-more'].map(s=>document.querySelector(s).getBoundingClientRect().toJSON()))
+    const {at,bearing,elevation,distance,fov}=framing('mecca',width/height)
+    for(const yaw of [-1.65,1.65]) {
+      const camera=new PerspectiveCamera(fov,width/height,35,120000)
+      const focus=new Vector3(at[0],at[1],-at[2])
+      camera.position.setFromSphericalCoords(distance,MathUtils.degToRad(90-elevation),-MathUtils.degToRad(bearing+yaw)).add(focus)
+      camera.lookAt(focus)
+      camera.updateMatrixWorld()
+      for(const [label,point] of [['Kaaba',[-1.8,0,-2.9]],['spire',[-68,601,482]],['clock',[-68,469,460]]]){
+        const p=new Vector3(...point).project(camera)
+        const x=width*(1+p.x)/2,y=height*(1-p.y)/2
+        assert.ok(!rects.some(r=>r.left<x+4&&r.right>x-4&&r.top<y+4&&r.bottom>y-4),label+' at '+width+' '+x+','+y)
+      }
+    }
+  }
+  if (name === 'Tokyo') await checkTokyoCredit(page, width, height)
+  if (name === 'Sydney') await checkHarbourClear(page, width, height)
+  await page.locator('.wx-more').click()
+  await page.waitForSelector('.wx-close:focus')
+  assert.ok(await page.locator('.wx-panel').evaluate((p) => p.scrollTop === 0 && p.scrollWidth <= p.clientWidth + 1), 'panel at ' + width)
+  const overlap = await page.locator('.wx-panel').evaluate((panel) => {
+    const cards = Array.from(panel.children).filter((c) => c.tagName !== 'BUTTON')
+    const rects = cards.map((c) => c.getBoundingClientRect())
+    return rects.some((r, i) => rects.slice(i + 1).some((a) =>
+      a.right > r.left && a.left < r.right && a.bottom > r.top && a.top < r.bottom))
+  })
+  assert.ok(!overlap, 'forecast cards overlap at ' + width)
+  await page.keyboard.press('Shift+Tab')
+  await page.waitForSelector('.wx-hours:focus')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.locator('.wx-hours').getAttribute('aria-valuenow'), '1')
+  if (width < 860) {
+    await page.locator('.wx-panel').evaluate((p) => { p.scrollTop = p.scrollHeight })
+    assert.ok(await page.locator('.wx-panel').evaluate((p) =>
+      p.querySelector('.wx-stats').getBoundingClientRect().bottom <= p.getBoundingClientRect().bottom + 1))
+  }
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.wx-more:focus')
+  assert.equal(await page.locator('h1').textContent(), name)
+}
+try {
+  const page = await open('lite=0')
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => r.name.includes('/models/')).length), 6)
+  for (const size of [[1280, 800], [1024, 680], [768, 1024], [390, 844], [320, 568], [844, 390]]) await layout(page, ...size)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const memory = []
+  const order = ['London','Paris','Tokyo','Sydney','Mecca']
+  const meccaMemory = []
+  const sydneyMemory = []
+  for (let i = 0; i < 3; i++) {
+    for (const name of [...(i%2 ? [...order].reverse() : order), 'New York']) {
+      await select(page, name)
+      if (name === 'Mecca') {
+        await page.waitForTimeout(550)
+        meccaMemory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory })))
+      }
+      if (name === 'Sydney') {
+        await page.waitForTimeout(550)
+        sydneyMemory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory, heapBytes: performance.memory?.usedJSHeapSize })))
+      }
+    }
+    await page.waitForTimeout(550)
+    memory.push(await page.evaluate(() => ({ ...window.__real?.gl.info.memory, heapBytes: performance.memory?.usedJSHeapSize })))
+  }
+  console.log('After 6, 12 and 18 switches', memory, 'Sydney', sydneyMemory, 'Mecca', meccaMemory)
+  for (const key of ['textures','geometries']) if (meccaMemory[0][key]) assert.ok(meccaMemory[2][key] <= meccaMemory[0][key]+1,key)
+  for (const key of ['textures', 'geometries']) if (sydneyMemory[0][key]) assert.ok(sydneyMemory[2][key] <= sydneyMemory[0][key]+1,key)
+  for (const key of ['textures', 'geometries']) if (memory[0][key]) assert.ok(memory[2][key] <= memory[0][key] + 1, key)
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(() => location.hash === '#sydney' && !document.querySelector('.is-veiled'))
+  for (const size of [[320,568],[360,740],[375,667],[390,844],[430,932],[480,620],[540,320],[568,320],[667,375],[844,390],[768,1024],[930,760],[931,750],[1024,768],[1180,820],[1280,720],[1440,900],[1920,1080]]) await layout(page,...size,'Sydney')
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(() => location.hash === '#mecca' && !document.querySelector('.is-veiled'))
+  assert.match(await page.locator('.city-type__meta').textContent(), /20:00/)
+  assert.equal(await page.getByText('Copernicus DEM').count(),1)
+  for (const size of [[320,568],[360,740],[375,667],[390,844],[430,932],[480,620],[540,320],[568,320],[667,375],[844,390],[768,1024],[930,760],[931,750],[1024,768],[1180,820],[1280,720],[1440,900],[1920,1080]]) await layout(page,...size,'Mecca')
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(() => location.hash === '#tokyo' && !document.querySelector('.is-veiled'))
+  for (const size of [[320, 568], [360, 740], [390, 844], [540, 320], [568, 320], [667, 375], [844, 390], [768, 1024], [930, 760], [931, 640], [1180, 820], [1440, 900]]) await layout(page, ...size, 'Tokyo')
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => location.hash === '#mecca' && !document.querySelector('.is-veiled'))
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => location.hash === '#sydney' && !document.querySelector('.is-veiled'))
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => location.hash === '#new-york' && !document.querySelector('.is-veiled'))
+  await page.close()
+  const mobile = await open('lite=1', { motion: 'no-preference', touch: true })
+  await mobile.keyboard.press('ArrowRight')
+  await mobile.keyboard.press('ArrowRight')
+  await mobile.waitForFunction(() => location.hash === '#paris' && document.querySelector('h1')?.textContent === 'Paris' && !document.querySelector('.is-veiled'))
+  await swipe(mobile, 300, 380, -165, -10)
+  await mobile.waitForFunction(() => location.hash === '#tokyo' && !document.querySelector('.is-veiled'))
+  await swipe(mobile, 90, 380, 160, -10)
+  await mobile.waitForFunction(() => location.hash === '#paris' && document.querySelector('h1')?.textContent === 'Paris' && !document.querySelector('.is-veiled'))
+  await select(mobile, 'Sydney')
+  await mobile.locator('.wx-more').tap()
+  await mobile.waitForSelector('.wx-close:focus')
+  await swipe(mobile, 170, 650, 0, -375)
+  await mobile.waitForFunction(() => document.querySelector('.wx-panel')?.scrollTop > 100)
+  await mobile.locator('.wx-close').tap()
+  await mobile.evaluate(() => { location.hash = '#tokyo' })
+  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'Tokyo' && !document.querySelector('.is-veiled'))
+  await swipe(mobile, 300, 380, -165, -10)
+  await mobile.waitForFunction(() => location.hash === '#mecca' && !document.querySelector('.is-veiled'))
+  await swipe(mobile,300,380,-165,-10)
+  await mobile.waitForFunction(() => location.hash === '#sydney' && !document.querySelector('.is-veiled'))
+  await swipe(mobile, 90, 380, 160, -10)
+  await mobile.waitForFunction(() => location.hash === '#mecca' && !document.querySelector('.is-veiled'))
+  await mobile.locator('.wx-more').tap()
+  await mobile.waitForSelector('.wx-close:focus')
+  await swipe(mobile,170,650,0,-375)
+  await mobile.waitForFunction(() => document.querySelector('.wx-panel')?.scrollTop > 100)
+  await mobile.locator('.wx-close').tap()
+  await mobile.evaluate(() => { location.hash = '#london' })
+  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'London')
+  await mobile.goBack()
+  await mobile.waitForFunction(() => document.querySelector('h1')?.textContent === 'Mecca')
+  // An unread forecast must be disclosed even when the sky can still render.
+  await mobile.route('https://api.open-meteo.com/**', (r) => r.fulfill({
+    json: [], headers: { 'access-control-allow-origin': '*' },
+  }))
+  await mobile.reload()
+  await mobile.waitForSelector('.wx-note')
+  await mobile.getByText(/Weather unavailable/).waitFor()
+  assert.equal(await mobile.locator('.wx-more').count(), 0)
+  await mobile.close()
+  const studio = await open('real=0')
+  await select(studio, 'London')
+  await select(studio, 'Paris')
+  await select(studio, 'Tokyo')
+  await select(studio, 'Sydney')
+  await select(studio,'Mecca')
+  await studio.waitForTimeout(850)
+  await studio.close()
+  const travel = await open('real=0&lite=1', { motion: 'no-preference', city: 'paris' })
+  await select(travel, 'Tokyo')
+  await travel.waitForTimeout(3800)
+  assert.equal(await travel.evaluate(() => location.hash), '#tokyo')
+  await select(travel, 'Sydney')
+  await travel.waitForTimeout(3800)
+  assert.equal(await travel.evaluate(() => location.hash), '#sydney')
+  await select(travel,'Mecca')
+  await travel.waitForTimeout(3800)
+  assert.equal(await travel.evaluate(() => location.hash), '#mecca')
+  await select(travel,'New York')
+  await travel.waitForTimeout(3800)
+  await travel.close()
+  for (const city of ['tokyo', 'sydney', 'mecca']) {
+  const fallback = await open('lite=1', { failure: true, city })
+  await fallback.waitForSelector('.no-model')
+  await fallback.locator('.wx-more').click()
+  await fallback.waitForSelector('.wx-close:focus')
+  await fallback.keyboard.press('Escape')
+  await fallback.waitForSelector('.wx-more:focus')
+  await select(fallback, 'Paris')
+  await fallback.locator('.wx-more').click()
+  await fallback.waitForSelector('.wx-panel')
+  await fallback.close()
+  }
+  assert.deepEqual(errors, [])
+  console.log('Frame, layout, forecast, switching, plaster and model failure checks passed')
 } finally {
   await browser.close()
-  await server.close()
 }
-console.log(failed ? `\n${failed} of ${CASES.length} failed` : `\nall ${CASES.length} passed`)
-process.exit(failed ? 1 : 0)
