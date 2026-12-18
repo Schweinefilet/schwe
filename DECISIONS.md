@@ -808,3 +808,9 @@ no people, in any mode, and nothing that stands for them. The Kiswah's band and 
 material: no lettering is drawn, because none can be drawn faithfully at this distance. The clock's hands read the
 city clock that the interface reads. Mecca's sky cube takes a ground albedo of 0.27/0.23/0.18 instead of 0.12, for
 its marble and pale stone; the other cities' looks are unchanged.
+
+## 2026-12-18 — Sydney opens the site
+
+Sydney is first in the city list and is the city a visit without a hash opens on. New York follows, then the rest in
+models.json order. Only the list moves: each model keeps its slot on the studio floor (`offset`) from its index in
+models.json, so the builds, the context files and the camera framing are untouched.

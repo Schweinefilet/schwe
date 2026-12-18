@@ -43,6 +43,9 @@ const VIEWS = {
   },
 }
 
+// Sydney leads the list and opens the site. Each model keeps its place on the floor from models.json.
+const FIRST = 'sydney'
+
 export const CITIES = Object.entries(MODELS).map(([id, m], i) => ({
   id,
   name: m.name,
@@ -55,6 +58,6 @@ export const CITIES = Object.entries(MODELS).map(([id, m], i) => ({
   offset: [i * SPACING, 0, 0],
   glb: `/models/${id}.glb`,
   ground: `/models/${id}-ground.png`,
-}))
+})).sort((a, b) => (b.id === FIRST) - (a.id === FIRST))
 
 export const cityById = (id) => CITIES.find((c) => c.id === id)
