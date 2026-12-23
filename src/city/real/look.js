@@ -2,6 +2,7 @@ import { getPosition } from 'suncalc'
 import { lookFor, weatherOf } from '../look.js'
 import { SUN_E, mieFor, sunAt } from './atmosphere.js'
 import { cloudThreshold } from './clouds.js'
+import { lowSun, nightSky, toRgb } from './newYorkLight.js'
 
 // Everything each city is lit by at one moment, from the same inputs as the studio's look
 // (look.js): the sun's position (SunCalc) and the city's one weather reading. Plain numbers and arrays, so
@@ -35,6 +36,8 @@ export function realLookFor(city, date, wx) {
   const az = sun.azimuth
   const mie = mieFor(wx?.current?.visibilityM ?? null)
   const s = sunAt(alt, az, mie)
+  const ny = city.id === 'new-york'
+  if (ny) s.E = lowSun(toRgb(s.E), alt, mie.ext)
   // Rain, snow and fog mean a full, low, thick deck.
   const deck = Math.max(w.rain, w.snow, w.fog)
   const cover = Math.max(w.cloud, smooth(0, 0.3, deck))
@@ -55,7 +58,8 @@ export function realLookFor(city, date, wx) {
   // marble, limestone-clad podiums and sand between the dark granite ridges: warmer and about twice as bright,
   // which is what lifts the shaded side of the hotels.
   const albedo = city.id === 'mecca' ? [0.27, 0.23, 0.18] : [0.12, 0.12, 0.12]
-  const ground = direct.map((e, i) => (albedo[i] * (e * sunThrough + e * 0.25)) / Math.PI)
+  // (New York's sunlit streets light its walls through newYorkLight.js's volume, not from here as well.)
+  const ground = direct.map((e, i) => (albedo[i] * ((ny ? 0 : e * sunThrough) + e * 0.25)) / Math.PI)
   // The city's own light on the air and the clouds after dark (sodium and LED, about 3000 K), several
   // times stronger under a deck: zenith sky over Manhattan is about 0.02 cd/m² clear, 0.3 overcast.
   const dark = base.night
@@ -69,6 +73,7 @@ export function realLookFor(city, date, wx) {
     nightGlow[1] += sky * 0.015
     nightGlow[2] += sky * 0.027
   }
+  if (ny) nightGlow.splice(0, 3, ...nightSky(dark, base.lit, cover))
   const windMs = w.windKmh / 3.6
   const to = ((w.windFromDeg + 180) * Math.PI) / 180
   const wind = [Math.sin(to), -Math.cos(to)] // x east, z south

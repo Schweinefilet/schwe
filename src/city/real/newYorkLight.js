@@ -1,0 +1,623 @@
+import * as THREE from 'three'
+
+// New York's light: what the photographic Manhattan does differently from the other cities, kept in one place
+// (docs/new-york/lighting.md has the causes and the measurements). Everything here is used only for New York.
+//
+//   1. Colour: the atmosphere is integrated at 680, 550 and 440 nm. Those three numbers are not red, green and
+//      blue. SPECTRAL turns them into linear sRGB.
+//   2. Balance: the clear sky's strength against the sun, held to the IES clear-sky measurements.
+//   3. Shadows: one map fitted to the plinth's own axis, a second for the country in view, both with the
+//      receiver's own offset in metres and a penumbra that widens with the blocker's distance.
+//   4. Light between buildings: a small volume over the plinth holding, in every direction, how much sky is
+//      seen, the sunlight the walls, roofs and streets throw back, and the lamps' light after dark.
+
+// ---------------------------------------------------------------------------------------------------
+// 1. Colour
+
+// A least-squares fit (rms 0.012) of three-wavelength radiances to linear sRGB, over 4000 paths of sunlight
+// through air (0.05 to 36 air masses, with and without ozone and one Rayleigh scattering), against a 5 nm
+// integration with the CIE 1931 observer. White stays white. Without it the twilight sky, whose green the ozone
+// takes, reads purple.
+const FIT = [
+  [0.4927, 0.6021, -0.1308],
+  [-0.0434, 1.0437, 0.0025],
+  [-0.0475, 0.0987, 0.9545],
+]
+// Rows scaled so that unattenuated sunlight is exactly (1, 1, 1).
+export const SPECTRAL = FIT.map((row) => row.map((v) => v / row.reduce((a, b) => a + b, 0)))
+export const toRgb = (s) => SPECTRAL.map((row) => Math.max(0, row[0] * s[0] + row[1] * s[1] + row[2] * s[2]))
+const f = (v) => v.toFixed(5)
+export const SPECTRAL_GLSL = `vec3 toRgb(vec3 s) { return max(vec3(${SPECTRAL.map((r) => `dot(s, vec3(${r.map(f).join(', ')}))`).join(', ')}), 0.0); }`
+
+const RAD = Math.PI / 180
+const smooth = (a, b, v) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+const luma = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+// ---------------------------------------------------------------------------------------------------
+// 2. Balance
+
+// The IES's clear-sky horizontal illuminance from the sky alone, 0.8 + 15.5 sqrt(sin alt) kilolux (IES RP-21,
+// "Calculation of Daylight Availability"), in the renderer's units (128 klux = 400).
+export const clearSky = (altDeg) => (altDeg <= 0 ? 0 : (0.8 + 15.5 * Math.sqrt(Math.sin((altDeg * Math.PI) / 180))) * (400 / 128))
+// How far to turn the computed sky down to meet it. Never up, and never under cloud, which the formula is not for.
+export function skyScale(altDeg, irradiance, cover) {
+  const want = clearSky(altDeg)
+  if (!want) return 1
+  const k = Math.min(1, Math.max(0.7, want / Math.max(luma(irradiance), 1e-6)))
+  // (Let go of over the last four degrees, where the formula ends in a step.)
+  return 1 - (1 - k) * smooth(0, 4, altDeg) * (1 - Math.min(1, cover * 1.5))
+}
+
+// What three wavelengths still miss once the sun has gone: the light left has crossed hundreds of kilometres of
+// ozone, whose absorption (a broad band from 500 to 700 nm) one sample at 550 nm cannot stand for. Skylight then
+// runs along the daylight locus to 12 000 K and bluer; this brings the computed grey-violet onto it.
+export const twilightTint = (alt) => {
+  const k = smooth(3, -3, alt)
+  return [1 - 0.27 * k, 1 + 0.03 * k, 1 + 0.05 * k]
+}
+// The sun's direct light near the horizon. Integrated at a few steps through a haze that hugs the ground, it goes
+// out several minutes before it sets. The IES's clear-sky direct illuminance, 128 klux x exp(-0.21 m) with Kasten
+// and Young's air mass m, is the floor, thinned by the reading's haze; its colour is a horizon sun's.
+export function lowSun(E, altDeg, mieExt) {
+  if (altDeg <= -0.4 || altDeg > 6) return E
+  // (To the power 0.93: once the blue and green are gone, the red left is dimmed more slowly than the average.)
+  const m = (1 / (Math.sin(Math.max(altDeg, 0) * RAD) + 0.50572 * (Math.max(altDeg, 0) + 6.07995) ** -1.6364)) ** 0.93
+  const lux = 400 * Math.exp(-0.21 * m) * Math.min(1, 0.118 / Math.max(mieExt, 1e-6)) * smooth(-0.4, 0.6, altDeg) * smooth(5, 1.5, altDeg)
+  const hue = [1.95, 0.8, 0.22]
+  return E.map((e, i) => Math.max(e, lux * hue[i]))
+}
+
+// Exposure, for a camera rather than for the pavement. A meter lying on level ground reads a low sun as next to
+// nothing, and every wall that faces it prints white. A hand meter's dome, held at the subject and pointed at the
+// lens, answers to the light on what the lens sees: (1 + cos) / 2 of the sun, and the sky.
+export function domeMeter({ sunTrue, sunLight, sunThrough }, sky, bearing, elevation) {
+  const b = bearing * RAD
+  const e = elevation * RAD
+  const lens = [-Math.sin(b) * Math.cos(e), Math.sin(e), Math.cos(b) * Math.cos(e)]
+  const cos = lens[0] * sunTrue[0] + lens[1] * sunTrue[1] + lens[2] * sunTrue[2]
+  // Looking toward the sun (a June morning's stands up the island), the lit air itself fills the frame.
+  const into = Math.max(0, -cos)
+  return luma(sunLight) * sunThrough * (0.5 + 0.5 * cos + 0.7 * into * into) + luma(sky)
+}
+// How far below middle grey each light is printed, in stops: a photographer holds a grey day, rain, dusk and dawn
+// down, or they all print as the same bright noon. After dark the night's own exposure takes over.
+export function printStops({ alt, cover, rain, fog, snow }) {
+  const low = smooth(9, 0, alt) * smooth(-5, -0.5, alt)
+  const day = smooth(-4, 6, alt)
+  return -(1.5 * low * (1 - 0.5 * cover) + day * (0.95 * smooth(0.6, 1, cover) + 0.55 * rain - 0.5 * fog + 0.05 * snow))
+}
+const METER = 4.6 // the dome's reading that prints a sunlit pale wall just under white at noon
+export const nyExposure = (look, sky, { bearing, elevation }, most) => Math.min(most, METER / Math.max(domeMeter(look, sky, bearing, elevation), 1e-6)) * 2 ** printStops(look)
+
+// The night sky's radiance [r, g, b]: blue where it is clear, as a camera set for the lamps records what is left of
+// it, deeper into the night as the windows go out; under cloud the lamps' own light comes back down, amber.
+export function nightSky(dark, lit, cover) {
+  const late = 1 - smooth(0.1, 0.5, lit)
+  return [0, 1, 2].map((i) => dark * ((1 - 0.75 * cover) * ([0.0105, 0.022, 0.043][i] * (1 - late) + [0.0105, 0.0225, 0.0445][i] * late) + cover * [0.0125, 0.0096, 0.0072][i]))
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 3. Shadows
+
+const UP = new THREE.Vector3(0, 1, 0)
+
+// The tightest box, over the rolls of the light's camera, round `points` ([x, y, z]) seen along `dir`. The texel
+// is what matters: the roll that wastes least of the map wins. Returns the camera's axes and extents in metres.
+export function fitBox(points, dir) {
+  const Z = new THREE.Vector3(...dir).normalize()
+  const X0 = new THREE.Vector3().crossVectors(UP, Z).normalize()
+  const Y0 = new THREE.Vector3().crossVectors(Z, X0)
+  let best = null
+  const P = new THREE.Vector3()
+  for (let deg = 0; deg < 90; deg += 3) {
+    const a = deg * RAD
+    const X = X0.clone().multiplyScalar(Math.cos(a)).addScaledVector(Y0, Math.sin(a))
+    const Y = new THREE.Vector3().crossVectors(Z, X)
+    const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity }
+    for (const p of points) {
+      P.set(...p)
+      for (const [k, axis] of [['x', X], ['y', Y], ['z', Z]]) {
+        const v = P.dot(axis)
+        b[k + '0'] = Math.min(b[k + '0'], v)
+        b[k + '1'] = Math.max(b[k + '1'], v)
+      }
+    }
+    const area = (b.x1 - b.x0) * (b.y1 - b.y0)
+    if (!best || area < best.area) best = { ...b, area, X, Y, Z }
+  }
+  return best
+}
+
+const FAR = 30000
+// Room toward the sun for casters outside the box: towers a low sun throws in from over the river.
+const SUNWARD = 6000
+
+function aim(camera, box, pad) {
+  const mx = (box.x0 + box.x1) / 2
+  const my = (box.y0 + box.y1) / 2
+  const at = new THREE.Vector3().addScaledVector(box.X, mx).addScaledVector(box.Y, my)
+  const hx = (box.x1 - box.x0) / 2 + pad
+  const hy = (box.y1 - box.y0) / 2 + pad
+  Object.assign(camera, { left: -hx, right: hx, top: hy, bottom: -hy, near: FAR - box.z1 - SUNWARD, far: FAR - box.z0 + 200 })
+  camera.up.copy(box.Y)
+  camera.updateProjectionMatrix()
+  return { at, eye: at.clone().addScaledVector(box.Z, FAR), size: [2 * hx, 2 * hy], depth: camera.far - camera.near }
+}
+
+export function plinthPoints({ halfLength, halfWidth, axisBearing }, top = 560) {
+  const s = Math.sin(axisBearing * RAD)
+  const c = Math.cos(axisBearing * RAD)
+  const out = []
+  for (const u of [-halfLength, halfLength]) for (const v of [-halfWidth, halfWidth]) for (const h of [0, top]) out.push([u * s + v * c, h, -u * c + v * s])
+  return out
+}
+
+// The ground a view covers, as corner points: where its corner rays land, no farther than `reach`.
+export function viewPoints({ at, bearing, elevation, distance, fov }, aspect, reach = 27000, top = 300) {
+  const el = elevation * RAD
+  const eye = distance * Math.sin(el) + at[1]
+  const flat = distance * Math.cos(el)
+  const out = []
+  // (Wider than the frame by the drift.)
+  const half = Math.atan(Math.tan((fov / 2) * RAD) * aspect) + 2.2 * RAD
+  const b = bearing * RAD
+  const ex = at[0] - Math.sin(b) * flat
+  const en = at[2] - Math.cos(b) * flat
+  for (const down of [el + (fov / 2) * RAD, el - (fov / 2) * RAD]) {
+    const r = down > 0.02 ? Math.min(reach, eye / Math.tan(down)) : reach
+    for (const side of [-half, half]) {
+      const d = r / Math.cos(side)
+      for (const h of [0, top]) out.push([ex + Math.sin(b + side) * d, h, -(en + Math.cos(b + side) * d)])
+    }
+  }
+  return out
+}
+
+export const lightUniforms = {
+  uNearMatrix: { value: new THREE.Matrix4() },
+  uWideMatrix: { value: new THREE.Matrix4() },
+  uWideMap: { value: null },
+  uNearFit: { value: new THREE.Vector4(1, 1, 1, 0) }, // the map's width and height and depth range, metres; w: one texel, metres
+  uWideFit: { value: new THREE.Vector4(1, 1, 1, 0) },
+  uVolSky: { value: null },
+  uVolSun: { value: null },
+  uVolLamp: { value: null },
+  uSunIll: { value: new THREE.Vector3() }, // the sun on the city through the clouds, for the bounce
+  uSkyIll: { value: new THREE.Vector3() }, // the sky on level ground
+  uAureole: { value: new THREE.Vector3() }, // the glow round the sun, on a surface facing it (atmosphere.js)
+  uShores: { value: null }, // the surroundings' map: r is water
+  uShoresBox: { value: new THREE.Vector4(0, 1, 0, 1) }, // x0, x1, z0, z1
+  uSpecMax: { value: 1e6 }, // the brightest a glint gets, in scene units
+  uSkyGain: { value: 1 },
+}
+
+const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
+
+export function fitPlinth(light, city, dir, size) {
+  const { at, eye, size: s, depth } = aim(light.shadow.camera, fitBox(plinthPoints(city), dir), 20)
+  light.position.copy(eye)
+  light.target.position.copy(at)
+  light.target.updateMatrixWorld()
+  lightUniforms.uNearMatrix.value = light.shadow.matrix
+  lightUniforms.uNearFit.value.set(s[0], s[1], depth, Math.max(...s) / size)
+}
+
+// The second map: the towers and the model over all the country the lens sees, at a coarser texel.
+export class WideShadow {
+  constructor(renderer, meshes, size) {
+    this.renderer = renderer
+    this.size = size
+    this.camera = new THREE.OrthographicCamera()
+    this.scene = new THREE.Scene()
+    this.material = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide })
+    for (const m of meshes) {
+      const copy = new THREE.Mesh(m.geometry, this.material)
+      copy.frustumCulled = false
+      copy.matrixAutoUpdate = false
+      m.updateMatrixWorld(true)
+      copy.matrix.copy(m.matrixWorld)
+      this.scene.add(copy)
+    }
+    const depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType)
+    depthTexture.compareFunction = THREE.LessEqualCompare
+    depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter
+    this.target = new THREE.WebGLRenderTarget(size, size, { depthTexture })
+    lightUniforms.uWideMap.value = depthTexture
+  }
+  render(points, dir) {
+    const { at, eye, size: s, depth } = aim(this.camera, fitBox(points, dir), 40)
+    this.camera.position.copy(eye)
+    this.camera.lookAt(at)
+    this.camera.updateMatrixWorld()
+    lightUniforms.uWideMatrix.value.copy(BIAS).multiply(this.camera.projectionMatrix).multiply(this.camera.matrixWorldInverse)
+    lightUniforms.uWideFit.value.set(s[0], s[1], depth, Math.max(...s) / this.size)
+    const r = this.renderer
+    const prev = r.getRenderTarget()
+    const auto = r.autoClear
+    const env = r.shadowMap.needsUpdate
+    r.shadowMap.needsUpdate = false
+    r.autoClear = true
+    r.setRenderTarget(this.target)
+    r.render(this.scene, this.camera)
+    r.setRenderTarget(prev)
+    r.autoClear = auto
+    r.shadowMap.needsUpdate = env
+  }
+  dispose() {
+    this.target.depthTexture.dispose()
+    this.target.dispose()
+    this.material.dispose()
+    lightUniforms.uWideMap.value = null
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// 4. The volume
+
+export const LAYERS = 8
+export const REACH = 8192 // metres across, the roof field's own extent (detail.js)
+// Layer k's height: closer together near the street, where the light changes fastest.
+const TOP = 4.9 // log2(1 + y / 12) at the last layer, about 346 m
+export const layerHeight = (k) => 12 * (2 ** ((k * TOP) / (LAYERS - 1)) - 1)
+export const layerAt = (y) => Math.min(1, Math.log2(1 + Math.max(0, y) / 12) / TOP) * (LAYERS - 1)
+
+// Directions spread evenly over the sphere (Fibonacci), so that the sums below are plain means.
+export const sphere = (n) =>
+  Array.from({ length: n }, (_, i) => {
+    const y = 1 - (2 * i + 1) / n
+    const r = Math.sqrt(1 - y * y)
+    const a = i * Math.PI * (3 - Math.sqrt(5))
+    return [r * Math.cos(a), y, r * Math.sin(a)]
+  })
+// A quantity over directions as L(w) = a + b.w (the first two bands of spherical harmonics; Ramamoorthi and
+// Hanrahan 2001), and the light it puts on a surface facing n: pi a + 2 pi / 3 b.n.
+export function project(samples) {
+  const c = [0, 0, 0, 0]
+  for (const [w, v] of samples) {
+    c[0] += v / samples.length
+    for (let k = 0; k < 3; k++) c[k + 1] += (3 * v * w[k]) / samples.length
+  }
+  return c
+}
+export const irradiance = (c, n) => Math.max(0, Math.PI * c[0] + ((2 * Math.PI) / 3) * (c[1] * n[0] + c[2] * n[1] + c[3] * n[2]))
+
+// The same two bands without their fault: a wall that faces away from most of the light gets a little, where the sum
+// above goes below nothing and is cut off (Hazel, "Reconstructing Diffuse Lighting from Spherical Harmonic Data", 2017).
+export function softIrradiance(c, n) {
+  if (c[0] <= 0) return 0
+  const len = Math.hypot(c[1], c[2], c[3])
+  const k = Math.min(1, len / 3 / c[0])
+  const q = 0.5 + (0.5 * (c[1] * n[0] + c[2] * n[1] + c[3] * n[2])) / Math.max(len, 1e-9)
+  const p = 1 + 2 * k
+  const a = (1 - k) / (1 + k)
+  return Math.PI * c[0] * (a + (1 - a) * (p + 1) * q ** p)
+}
+
+const RAYS = 32
+const BAKE_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uHeights;
+  uniform sampler2DShadow uShadowMap;
+  uniform mat4 uNearMatrix;
+  uniform vec4 uNearFit;
+  uniform vec3 uSun;
+  uniform float uY;
+  uniform float uWhich; // 0 the sky seen, 1 the sun thrown back, 2 the lamps
+  uniform sampler2D uGround;
+  uniform vec2 uHalf;
+  uniform vec2 uAxis; // the plinth's length axis (x, z)
+  varying vec2 vUv;
+  const vec3 RAY[${RAYS}] = vec3[${RAYS}](${sphere(RAYS).map((v) => `vec3(${v.map(f).join(', ')})`).join(', ')});
+  float roof(vec2 xz) { return 510.0 * textureLod(uHeights, xz / ${REACH}.0 + 0.5, 0.0).r; }
+  float lit(vec3 p) {
+    vec4 c = uNearMatrix * vec4(p, 1.0);
+    if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
+    return texture(uShadowMap, vec3(c.xy, c.z - 3.0 / uNearFit.z));
+  }
+  // The four ways Manhattan's walls face, for a wall met by a ray.
+  vec3 wallNormal(vec3 d) {
+    vec2 a = vec2(dot(d.xz, uAxis), dot(d.xz, vec2(-uAxis.y, uAxis.x)));
+    return abs(a.x) > abs(a.y) ? vec3(uAxis.x, 0.0, uAxis.y) * -sign(a.x) : vec3(-uAxis.y, 0.0, uAxis.x) * -sign(a.y);
+  }
+  // How bright the ground's lamps are: where the buildings close in on a street, not on water or in parks.
+  float street(vec2 xz) {
+    vec2 q = vec2(dot(xz, uAxis), dot(xz, vec2(-uAxis.y, uAxis.x)));
+    if (any(greaterThan(abs(q), uHalf))) return 0.0;
+    vec2 g = textureLod(uGround, q / (2.0 * uHalf) + 0.5, 2.0).rg;
+    return (1.0 - g.g) * smoothstep(0.02, 0.5, 1.0 - g.r);
+  }
+  void main() {
+    vec2 xz = (vUv - 0.5) * ${REACH}.0;
+    float y = uY + 2.0;
+    // A cell inside a building borrows the nearest open air: its value is only read from outside.
+    vec2 at = xz;
+    if (roof(xz) > y) {
+      float low = 1e9;
+      for (int i = 0; i < 16; i++) {
+        float a = float(i) * 0.785398 + (i > 7 ? 0.39 : 0.0);
+        vec2 q = xz + vec2(cos(a), sin(a)) * (i > 7 ? 26.0 : 13.0);
+        float h = roof(q) + (i > 7 ? 1.0 : 0.0);
+        if (h < low) { low = h; at = q; }
+        if (h < y) break;
+      }
+      y = max(y, low + 1.0);
+    }
+    vec3 o = vec3(at.x, y, at.y);
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < ${RAYS}; i++) {
+      vec3 d = RAY[i];
+      float ground = d.y < 0.0 ? y / -d.y : 1e9;
+      float dist = 9.0;
+      float hit = 0.0;
+      vec3 q = o;
+      float h = 0.0;
+      for (int k = 0; k < 12; k++) {
+        if (dist > ground) break;
+        q = o + d * dist;
+        h = roof(q.xz);
+        if (h > q.y) { hit = 1.0; break; }
+        dist *= 1.4;
+      }
+      float v = 0.0;
+      if (uWhich < 0.5) v = hit < 0.5 && d.y > 0.0 ? 1.0 : 0.0;
+      else {
+        if (hit < 0.5 && ground < 900.0) { hit = 2.0; q = o + d * ground; }
+        if (uWhich < 1.5) {
+          if (hit > 1.5) v = 0.12 * max(uSun.y, 0.0) * lit(q + vec3(0.0, 1.0, 0.0));
+          else if (hit > 0.5) {
+            // Came down on a roof, or ran into a wall.
+            bool top = d.y < 0.0 && h - q.y < -d.y * dist * 0.4;
+            vec3 n = top ? vec3(0.0, 1.0, 0.0) : wallNormal(d);
+            float nl = max(dot(n, uSun), 0.0);
+            vec3 s = top ? vec3(q.x, h + 1.0, q.z) : q - d * dist * 0.3 + n * 2.0;
+            v = nl > 0.0 ? (top ? 0.22 : 0.27) * nl * lit(s) : 0.0;
+          }
+          v /= 3.14159265;
+        } else {
+          // A lamp stands ten metres up and lights the foot of a wall; what climbs past it is the pavement's glow.
+          float far = distance(o, q);
+          v = hit > 1.5 ? street(q.xz) * (0.045 + 1.15 * exp(-far / 17.0)) : 0.0;
+        }
+      }
+      sum += vec4(v, 3.0 * v * d) / ${RAYS}.0;
+    }
+    gl_FragColor = sum;
+  }
+`
+
+export class LightVolume {
+  constructor(renderer, { heights, ground, city, lite }) {
+    this.renderer = renderer
+    this.n = lite ? 256 : 384
+    this.strips = 4
+    this.queue = 0
+    this.dir = null
+    const target = () => {
+      const t = new THREE.WebGL3DRenderTarget(this.n, this.n, LAYERS, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false })
+      t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter
+      t.texture.wrapS = t.texture.wrapT = t.texture.wrapR = THREE.ClampToEdgeWrapping
+      return t
+    }
+    this.sky = target()
+    this.lamp = target()
+    this.sun = [target(), target()]
+    const a = city.axisBearing * RAD
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: BAKE_FRAG,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        uHeights: { value: heights },
+        uGround: { value: ground },
+        uShadowMap: { value: null },
+        uNearMatrix: lightUniforms.uNearMatrix,
+        uNearFit: lightUniforms.uNearFit,
+        uSun: { value: new THREE.Vector3() },
+        uY: { value: 0 },
+        uWhich: { value: 0 },
+        uHalf: { value: new THREE.Vector2(city.halfLength, city.halfWidth) },
+        uAxis: { value: new THREE.Vector2(Math.sin(a), -Math.cos(a)) },
+      },
+    })
+    this.scene = new THREE.Scene()
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material)
+    this.mesh.frustumCulled = false
+    this.scene.add(this.mesh)
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+    lightUniforms.uVolSky.value = this.sky.texture
+    lightUniforms.uVolLamp.value = this.lamp.texture
+    lightUniforms.uVolSun.value = this.sun[0].texture
+  }
+
+  pass(target, which, layer, strip = -1) {
+    const r = this.renderer
+    const u = this.material.uniforms
+    u.uWhich.value = which
+    u.uY.value = layerHeight(layer)
+    target.scissorTest = strip >= 0
+    const h = this.n / this.strips
+    if (strip >= 0) target.scissor.set(0, strip * h, this.n, h)
+    const prev = r.getRenderTarget()
+    const auto = r.autoClear
+    r.autoClear = false
+    r.setRenderTarget(target, layer)
+    r.render(this.scene, this.camera)
+    r.setRenderTarget(prev)
+    r.autoClear = auto
+  }
+
+  // Once a frame, after the shadow map has been drawn. The first call bakes everything; later, when the sun has
+  // moved a third of a degree, the bounce is redone a strip a frame into the spare volume and then swapped in.
+  update(dir, shadowMap) {
+    if (!shadowMap) return
+    const u = this.material.uniforms
+    u.uShadowMap.value = shadowMap
+    if (!this.dir) {
+      this.dir = [...dir]
+      u.uSun.value.fromArray(dir)
+      for (let k = 0; k < LAYERS; k++) {
+        this.pass(this.sky, 0, k)
+        this.pass(this.sun[0], 1, k)
+        this.pass(this.lamp, 2, k)
+      }
+      return
+    }
+    if (!this.queue && Math.hypot(...dir.map((v, i) => v - this.dir[i])) > 0.006) {
+      this.dir = [...dir]
+      u.uSun.value.fromArray(dir)
+      this.queue = LAYERS * this.strips
+    }
+    if (this.queue) {
+      this.queue--
+      this.pass(this.sun[1], 1, Math.floor(this.queue / this.strips), this.queue % this.strips)
+      if (!this.queue) {
+        this.sun.reverse()
+        lightUniforms.uVolSun.value = this.sun[0].texture
+      }
+    }
+  }
+
+  dispose() {
+    for (const t of [this.sky, this.lamp, ...this.sun]) t.dispose()
+    this.mesh.geometry.dispose()
+    this.material.dispose()
+    for (const k of ['uVolSky', 'uVolLamp', 'uVolSun']) lightUniforms[k].value = null
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// What the materials read. `nyP` is the shaded point (world metres) and `nyN` its facing, set by each material.
+
+export const LIGHT_GLSL = /* glsl */ `
+  // Phones get the same light from fewer samples.
+  #ifdef NY_LITE
+    #define NY_SEARCH 1
+    #define NY_TAPS 3
+  #else
+    #define NY_SEARCH 2
+    #define NY_TAPS 5
+  #endif
+  uniform mat4 uNearMatrix;
+  uniform mat4 uWideMatrix;
+  uniform highp sampler2DShadow uWideMap;
+  uniform vec4 uNearFit;
+  uniform vec4 uWideFit;
+  uniform mediump sampler3D uVolSky;
+  uniform mediump sampler3D uVolSun;
+  uniform mediump sampler3D uVolLamp;
+  uniform vec3 uSunIll;
+  uniform vec3 uSkyIll;
+  uniform vec3 uAureole;
+  uniform float uSpecMax;
+  uniform float uSkyGain;
+  vec3 nyP;
+  vec3 nyN;
+  float nyLit = 1.0;
+
+  // One map, in metres: the point is lifted off its own surface by about a texel, more where the sun grazes it;
+  // then a disc of taps as wide as the sun's half-degree makes the shadow's edge at the blocker's distance
+  // (the idea of Fernando, "Percentage-Closer Soft Shadows", 2005; the distance found by asking the map again
+  // from a fixed distance nearer the sun).
+  float nyMap(highp sampler2DShadow map, mat4 m, vec4 fit, vec3 p, vec3 n, float phi, out float inside) {
+    float nl = clamp(dot(n, uSunDirW), 0.0, 1.0);
+    vec4 c = m * vec4(p + n * fit.w * (0.55 + 0.75 * sqrt(1.0 - nl * nl)), 1.0);
+    vec2 e = min(c.xy, 1.0 - c.xy) * fit.xy;
+    // (Beyond the map's depth a comparison always fails: under a low sun that is kilometres of country, and it is
+    // not in shade.)
+    inside = smoothstep(0.0, 120.0, min(min(e.x, e.y), (1.0 - c.z) * fit.z));
+    if (inside <= 0.0) return 1.0;
+    c.z -= 0.35 / fit.z;
+    const float far = 220.0;
+    float r1 = 0.0047 * far * 2.0;
+    float away = 0.0;
+    for (int i = 0; i < NY_SEARCH; i++) away += 1.0 - texture(map, vec3(c.xy + vogelDiskSample(i, NY_SEARCH, phi) * r1 / fit.xy, c.z - far / fit.z));
+    float r = max(fit.w * 0.8, mix(0.5, 0.0047 * mix(far, 1.6 * far, away / float(NY_SEARCH)), min(1.0, away)));
+    float s = 0.0;
+    for (int i = 0; i < NY_TAPS; i++) s += texture(map, vec3(c.xy + vogelDiskSample(i, NY_TAPS, phi) * r / fit.xy, c.z));
+    return s / float(NY_TAPS);
+  }
+  float nyShadow(highp sampler2DShadow near) {
+    // No sun, or a face turned from it: nothing to look up.
+    if (uSunIll.r < 1e-4) return 1.0;
+    if (dot(nyN, uSunDirW) < -0.03) return nyLit = 0.0;
+    float phi = interleavedGradientNoise(gl_FragCoord.xy) * PI2;
+    float inside;
+    float s = nyMap(near, uNearMatrix, uNearFit, nyP, nyN, phi, inside);
+    if (inside < 1.0) {
+      float in2;
+      float w = nyMap(uWideMap, uWideMatrix, uWideFit, nyP, nyN, phi, in2);
+      s = mix(mix(1.0, w, in2), s, inside);
+    }
+    nyLit = s;
+    return s;
+  }
+
+  // Held to a brightness, its colour kept.
+  vec3 nyHold(vec3 c, float most) { return c * min(1.0, most / max(max(c.r, c.g), max(c.b, 1e-6))); }
+
+  // The volume, read a few metres off the surface so a wall does not see its own inside.
+  float nyInside(vec3 p) {
+    vec2 d = ${REACH / 2}.0 - 40.0 - abs(p.xz);
+    return smoothstep(0.0, 200.0, min(d.x, d.y));
+  }
+  vec3 nyVolUv(vec3 p) {
+    return vec3(p.xz / ${REACH}.0 + 0.5, (clamp(log2(1.0 + max(p.y, 0.0) / 12.0) / ${TOP}, 0.0, 1.0) * ${LAYERS - 1}.0 + 0.5) / ${LAYERS}.0);
+  }
+  float nyFacing(vec4 c, vec3 n) { return max(0.0, PI * c.x + 2.0943951 * dot(c.yzw, n)); }
+  // softIrradiance above.
+  float nySoft(vec4 c, vec3 n) {
+    float len = max(length(c.yzw), 1e-7);
+    float k = min(1.0, len / max(3.0 * c.x, 1e-7));
+    float a = (1.0 - k) / (1.0 + k);
+    float p = 1.0 + 2.0 * k;
+    return PI * c.x * (a + (1.0 - a) * (p + 1.0) * pow(clamp(0.5 + 0.5 * dot(c.yzw, n) / len, 0.0, 1.0), p));
+  }
+  // The share of the sky this surface would have in the open that it still sees, with the light that has bounced
+  // more than once put back (Jimenez et al. 2016, for a city of albedo 0.22).
+  float nySky(vec3 p, vec3 n, float open) {
+    vec4 c = texture(uVolSky, nyVolUv(p + n * 9.0));
+    float v = clamp(nyFacing(c, n) / (PI * 0.5 * (1.0 + max(n.y, -0.6))), 0.0, 1.0);
+    v = mix(open, v, nyInside(p));
+    return v / (1.0 - 0.22 * (1.0 - v));
+  }
+  vec3 nyBounce(vec3 p, vec3 n) {
+    if (uSunIll.r < 1e-4) return vec3(0.0);
+    vec4 c = texture(uVolSun, nyVolUv(p + n * 9.0));
+    // Brick, stone and tar send back a little less blue.
+    return nySoft(c, n) * nyInside(p) * uSunIll * vec3(1.08, 0.99, 0.88);
+  }
+  // The brightest, warmest part of a clear sky stands round the sun, and what hides the sun hides most of it. So a
+  // shadow loses it too, and what is left there is the blue of the rest.
+  vec3 nyShade(vec3 fromSky, vec3 brdf, vec3 n, float lit) {
+    return max(fromSky - brdf * uAureole * max(dot(n, uSunDirW), 0.0) * 0.9 * (1.0 - lit), fromSky * 0.25);
+  }
+  float nyLamps(vec3 p, vec3 n) { return nyFacing(texture(uVolLamp, nyVolUv(p + n * 9.0)), n) * nyInside(p); }
+`
+
+// Dev only: ?view=sun|sky|bounce|vis|shadow|albedo|emit|lamps shows one term by itself (add fx=-aerial,-grade,-bloom).
+const VIEWS = import.meta.env?.DEV && {
+  sun: 'reflectedLight.directDiffuse + reflectedLight.directSpecular',
+  sky: 'reflectedLight.indirectDiffuse + reflectedLight.indirectSpecular - nyBounced',
+  bounce: 'nyBounced',
+  vis: 'vec3(nySeen) / uViewExp * 0.6',
+  shadow: 'vec3(nyLit) / uViewExp * 0.6',
+  albedo: 'diffuseColor.rgb / uViewExp',
+  gloss: 'reflectedLight.indirectSpecular',
+  emit: 'totalEmissiveRadiance',
+}
+const asked = import.meta.env?.DEV ? new URLSearchParams(globalThis.location?.search ?? '').get('view') : null
+export const VIEW = (asked && VIEWS?.[asked]) || null
+export const viewUniform = { value: 1 }
+
+// The changes to three's own lighting code: our shadow in place of its lookup, and glints held to what a lens takes.
+export function relight(shader) {
+  const begin = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap\[ i \][^)]*\)/, 'nyShadow( directionalShadowMap[ i ] )')
+  if (!begin.includes('nyShadow')) throw new Error('three changed its shadow lookup')
+  Object.assign(shader.uniforms, lightUniforms, { uViewExp: viewUniform })
+  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', begin)
+  if (VIEW) shader.fragmentShader = 'uniform float uViewExp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight = ${VIEW};\n#include <opaque_fragment>`)
+}

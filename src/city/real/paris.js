@@ -207,7 +207,7 @@ export const NEW_YORK_GROUND = /* glsl */ `
     return (k2 < 0.35 ? vec3(0.08, 0.08, 0.085) : k2 < 0.7 ? vec3(0.2, 0.19, 0.18) : k2 < 0.85 ? vec3(0.36, 0.36, 0.35) : vec3(0.2, 0.12, 0.09));
   }
   vec3 palCtxWall(float k, float h) {
-    return k < 0.4 ? vec3(0.24, 0.11, 0.075) : k < 0.6 ? vec3(0.15, 0.09, 0.068) : k < 0.75 ? vec3(0.36, 0.29, 0.21) : k < 0.88 ? vec3(0.44, 0.41, 0.35) : vec3(0.28, 0.28, 0.27);
+    return k < 0.27 ? vec3(0.205, 0.12, 0.09) : k < 0.45 ? vec3(0.15, 0.105, 0.085) : k < 0.66 ? vec3(0.36, 0.3, 0.23) : k < 0.85 ? vec3(0.46, 0.43, 0.37) : vec3(0.32, 0.315, 0.3);
   }
   const vec3 WATER_BODY = vec3(0.018, 0.026, 0.026);
   float palFetchWind(float U) { return U; }
