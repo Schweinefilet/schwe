@@ -4,6 +4,11 @@
 import { CLOUDS_GLSL } from './clouds.js'
 
 export const HORIZON = /* glsl */ `
+  #ifdef WESTMINSTER
+  uniform float uLondonSky;
+  uniform samplerCube tDome;
+  uniform vec3 uSkyLight;
+  #endif
   uniform float uCoastal;
   uniform float uOpenSky; // 1: Tokyo, whose tower stands in a tall field of sky
   uniform vec4 uWeather; // cover, Paris, solar altitude (degrees), fog
@@ -66,12 +71,69 @@ export const HORIZON = /* glsl */ `
     return vec4(lit, alpha * mix(1.0, 0.55, dark * (1.0 - storm)));
   }
 
+  #ifdef WESTMINSTER
+  // Roll off the forward-scattering peak separately from buildings,
+  // reflections and the solar disc. Keep the hue of the scattered beam.
+  vec3 airHighlight(vec3 c) {
+    float peak = max(c.r, max(c.g,c.b)) / uIncident;
+    float over = max(0.0, peak-1.35);
+    return c * (1.0 + over/(1.0+over/2.2)/1.35) / (1.0+over/1.35);
+  }
+  #endif
+
   vec3 skylineAir(vec3 c, vec3 ray, float range) {
     float cover = uWeather.x;
     float storm = smoothstep(0.6,1.0,cover);
     float day = smoothstep(-5.5, 4.5, uWeather.z);
     float sunset = (1.0-smoothstep(0.0, 12.0, abs(uWeather.z))) * smoothstep(-7.0, -1.0, uWeather.z);
 
+    #ifdef WESTMINSTER
+    if (uLondonSky > 0.0) {
+      // The horizon texels straddle the ground and sky hemispheres.
+      // Blend into the diffuse deck where the shallow ray never reaches it.
+      float h = max(0.0, ray.y);
+      vec3 low = textureCube(tDome, normalize(vec3(ray.x, 0.036+h, ray.z))).rgb * uLondonSky;
+      vec3 upper = textureCube(tDome, normalize(vec3(ray.x, 0.84+h, ray.z))).rgb * uLondonSky;
+      vec3 dome = mix(low, upper, 0.12 + 0.84*smoothstep(0.0, 0.08, h));
+      vec3 diffuse = uSkyLight / 3.141593;
+      // At grazing angles aerosols desaturate the whole low-resolution
+      // cube. Resolve the blue molecular component above the horizon,
+      // retaining the computed brightness and forward-scattered glow.
+      float lowSun = smoothstep(-2.5,0.5,uWeather.z) * (1.0-smoothstep(5.0,13.0,uWeather.z));
+      vec3 rayleigh = vec3(0.005802,0.013558,0.0331);
+      float blue = smoothstep(0.0,mix(0.104,0.075,lowSun),h) * (1.0-storm) * smoothstep(-6.0,0.0,uWeather.z);
+      blue *= 1.0 - smoothstep(0.4,0.94,dot(ray,uTrueSun));
+      dome = mix(dome, diffuse*rayleigh/0.0145, mix(0.6,0.74,lowSun)*blue);
+      // The long path brightens the limb within a few degrees of the ground,
+      // narrower than a texel of the cube. Under a low sun that path is lit
+      // by reddened light, most of all on the sun's side.
+      float limb = exp(-h/mix(0.055,0.08,lowSun)) * (1.0-storm) * smoothstep(-4.0,2.0,uWeather.z);
+      limb *= 1.0 - 0.8*smoothstep(0.55,0.95,dot(ray,uTrueSun));
+      float side = smoothstep(-0.3,0.75,dot(normalize(ray.xz+1e-5),normalize(uTrueSun.xz+1e-5)));
+      dome *= mix(vec3(1.0), mix(vec3(1.40,1.47,1.50), mix(vec3(1.13,1.14,1.17),vec3(1.42,1.06,0.72),side), lowSun), limb);
+      // A thick deck passes a little more blue than red.
+      dome = mix(dome, diffuse * vec3(0.945,1.0,1.045) * (0.84 - 0.31*smoothstep(0.0,0.12,h)), storm);
+      if (range > 30000.0 && h > 0.0) {
+        vec2 p = vec2(atan(ray.x,ray.z),h*3.6)*10.0 + uDrift;
+        float edge = strata(p + 1.5*strata(p*0.44));
+        float cloud = smoothstep(0.64-0.42*cover,0.77-0.32*cover,edge);
+        float body = smoothstep(0.0,0.06,h)*(1.0-uWeather.w);
+        // Sunlight on the side turned to it, as much of it as faces the lens,
+        // and the sky's light in the body of the cloud.
+        float relief = smoothstep(0.22,0.78,edge);
+        float faced = 0.5 - 0.5*dot(ray,uTrueSun);
+        vec3 lit = diffuse * mix(1.75,0.61,relief);
+        vec3 beam = uSunL * (0.22 + 0.42*faced) / 3.141593 * mix(1.0,0.55,relief);
+        lit += (1.0-storm) * beam * min(1.0, 1.25*uIncident/max(1e-6,max(beam.r,beam.g)));
+        dome = mix(dome, lit, body*cloud*smoothstep(0.0,0.07,cover));
+      }
+      float disc = 1.0-smoothstep(0.0043,0.0052,length(ray-uTrueSun));
+      dome = airHighlight(dome);
+      dome += vec3(27.0,21.0,13.0)*disc*(1.0-cover)*uIncident;
+      float veil = mix(smoothstep(4200.0,11200.0,range), smoothstep(1900.0,8700.0,range), storm);
+      return mix(c, dome, mix(veil, smoothstep(1300.0,3600.0,range), uWeather.w));
+    }
+    #endif
     float facing = max(0.0, dot(ray,uTrueSun));
     float height = max(ray.y,0.0);
     float rise = 1.0-exp(-height*14.0);

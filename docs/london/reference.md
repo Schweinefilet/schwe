@@ -2,7 +2,7 @@
 
 > This study records the November views. See the [December review](../cinema.md) for the revised camera settings, comparisons and hardware measurements.
 
-Twelve real photographs of London, looked at next to the screenshots in docs/london/shots/ and never
+The first twelve photographs of London, looked at next to the screenshots in docs/london/shots/ and never
 shipped: the files live in docs/london/reference/, which is gitignored. Run the download again from the
 source pages below (1920 px wide copies through Special:FilePath; 05 at 960 px, the size Commons would
 serve when this was written).
@@ -36,6 +36,20 @@ not be fetched at full size (Commons throttled them); one is used at 960 px.
 | 10-night-aerial-02.jpg | Night, clear, January | As 09: the orange of older lamps among the white LED | 2020-01-21 (camera clock) | Ad Meskens, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:London_aerial_view_at_night_02.jpg |
 | 11-night-low-cloud-december-2023.jpg | Night, low cloud, December | From an airliner through broken cloud lit from below by the city | 2023-12-28 00:58 | DiscoA340, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:View_of_Greater_London_from_the_Air_(December_2023)_05.jpg |
 | 12-rain-shower-from-greenwich-2007.jpg | A shower, May | From Greenwich: rain falling from a dark deck over the skyline, the city lit through a gap | 2007-05-29 16:24 | Judith (Flickr "Judith from london, UK"), CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Rain_at_Greenwich,_London.jpg |
+| 13-day.jpg | Day | Winter sun on Westminster from the air | 2020-01-07 | Thomas Nugent, CC BY-SA 2.0 (geograph 6365559) | https://commons.wikimedia.org/wiki/File:The_Palace_of_Westminster_from_the_air_-_geograph.org.uk_-_6365559.jpg |
+| 14-dusk.jpg | Dusk | Cloudy light from Westminster Bridge | 2013-08-10 | Ambika Misra, CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Palace_of_Westminster_at_dusk_from_Westminster_Bridge.jpg |
+| 15-night.jpg | Night | Floodlit Palace from the Eye | 2010-10-13 | Ralf Roletschek, CC BY-NC-ND 3.0 | https://commons.wikimedia.org/wiki/File:Palace_of_Westminster_and_Big_Ben_at_night_seen_from_London_Eye.jpg |
+| 16-dawn.jpg | Dawn | Low sun and cast shadow on Elizabeth Tower | 2016-08-23 | Bjørn Erik Pedersen, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Westminster_Bridge_at_sunrise,_2016.jpg |
+| 17-snow.jpg | Snow | Wood Green roofs from Tottenham | 2018-02-28 | Acabashi, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Wood_Green_rooftops_in_snow_from_Tottenham_01.jpg |
+| 18-fog.jpg | Fog | Westminster Bridge and Parliament in fog | 2012-10-22 | George Tsiagalakis, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Westminster_fog_-_London_-_UK.jpg |
+| 19-sunset.jpg | Sunset | Blue hour and floodlighting across the Thames | 2007-08-16 | lorentey, CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Palace_of_Westminster_at_sunset.jpg |
+| 20-glass.jpg | Golden hour | Low light on Canary Wharf glass from 20 Fenchurch Street | 2025-01-03 | Andrei Nicolae, CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Canary_Wharf_golden_hour_from_20_Fenchurch_Street_2025-01-03.jpg |
+
+For the [December lighting study](lighting.md), 13–20 add the closer Westminster view and comparisons of
+specific materials. The new landscape and portrait views face 45° and 39°. The photos vary in bearing,
+height, hour and weather. In particular 15 is elevated from the Eye, 19 is a view across the river, and
+17 and 20 compare other parts of London. None is a matched aerial exposure. Keep these local, including
+the non-commercial, no-derivatives photograph 15.
 
 Which screenshot each is compared with (docs/london/shots/): noon: 01, 02, 03; overcast: 04, 05, 06, 07;
 golden hour: 08; night: 09, 10, 11; rain: 12, 05.

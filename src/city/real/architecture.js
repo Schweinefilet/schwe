@@ -126,7 +126,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
           'varying vec3 vLamp; uniform float uNight, uDirect;\n' +
           shader.fragmentShader.replace(
             '#include <aomap_fragment>',
-            `#include <aomap_fragment>
+            m.userData.london ? '#include <aomap_fragment>' : `#include <aomap_fragment>
             reflectedLight.indirectDiffuse *= vec3(0.76,0.82,0.91);
             reflectedLight.directDiffuse *= uDirect;
             reflectedLight.directSpecular *= uDirect * 0.25;

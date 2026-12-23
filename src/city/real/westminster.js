@@ -22,7 +22,7 @@ function eye({ box, beam }) {
     }
     beam(hub(57.6, a, 0), hub(57.6, b, 0), 0.46, white, rim)
     if (i % 4) continue
-    for (const s of [-1, 1]) beam(hub(2, a, s * 5), hub(58, a + s * 0.075, 0), 0.19, white, [0.31, 0.07, 0.08])
+    for (const s of [-1, 1]) beam(hub(2, a, s * 5), hub(58, a + s * 0.075, 0), 0.19, white, [-0.16, 0, 0])
     const pod = hub(63, a, 0)
     beam(hub(60, a, 0), pod, 1.5, white, rim)
     box(...pod, 8, 4.3, 4.2, 0x405363, 0.127, [0.18, 0.28, 0.39], 'ball')
