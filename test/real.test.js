@@ -58,7 +58,8 @@ test('late-night fill separates dark buildings without lifting daylight or the e
     const evening = at(20)
     const late = at(3)
     assert.deepEqual(at(12).nightGlow, [0, 0, 0])
-    assert.ok(evening.nightGlow[0] > evening.nightGlow[2])
+    // (New York's clear evening sky is blue, its cloud amber: newYorkLight.js, nightSky.)
+    if (city !== NY) assert.ok(evening.nightGlow[0] > evening.nightGlow[2])
     assert.ok(late.lit < evening.lit && late.nightGlow[2] > late.nightGlow[0])
     assert.ok(late.nightGlow[2] > evening.nightGlow[2])
   }

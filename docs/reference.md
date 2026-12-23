@@ -2,7 +2,9 @@
 
 > This study records the November views. See the [December review](cinema.md) for the revised camera settings, comparisons and hardware measurements.
 
-Twelve real photographs of Manhattan, all from the south or south-west over the harbour, the direction the
+Numbers 13 to 17 were added in December 2026 for [the lighting study](new-york/lighting.md) and are not described below.
+
+Twelve real photographs of Manhattan (01 to 12), all from the south or south-west over the harbour, the direction the
 site's New York view looks from (bearing 35 degrees, north-north-east up the island, 14 degrees down for
 a landscape window, 24 for a portrait one; src/city/cities.js). They are looked at next to the
 screenshots in docs/shots/, never shipped: the files live in docs/reference/, which is gitignored. Run
@@ -32,6 +34,11 @@ light. What does not: the perspective (theirs converges more), and how much of t
 | 10-rain-across-bay.jpg | Rain, a shower over Lower Manhattan | Landscape view's bearing from water level across the Upper Bay (Staten Island ferry) | undated | Ad Meskens, CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Manhattan_and_Brooklyn_rain.jpg |
 | 11-rain-shaft-across-bay.jpg | Rain, the shower's shaft over the island | As 10, a few minutes apart | undated | Ad Meskens, CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Rain_over_Manhattan.jpg |
 | 12-overcast-helicopter-2010.jpg | Overcast, low cloud and mist, March | Lower Manhattan from the south from a helicopter | 2010-03-12 12:16 | Andrés Nieto Porras, CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:NYC_Skyline_desde_el_helic%C3%B3ptero_(4427994458).jpg |
+| 13-sunrise-manhattan-2019.jpg | Sunrise, clear | Manhattan from the water, looking into the sun | 2019-10-28 07:36 | Pierre Blaché, CC0 | https://commons.wikimedia.org/wiki/File:Sunrise_over_Manhattan,_New_York_(49270363953).jpg |
+| 14-snow-areal-2015.jpg | After snow | The island from the air, snow on the ground and roofs | 2015-01-28 | Franklin Heijnen, CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:New_York_Areal_January_2015.jpg |
+| 15-snow-manhattan-joi.jpg | After snow | Manhattan from the air | 2010-03-01 17:15 | Joi Ito, CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Snowy_Manhattan_-_Flickr_-_Joi.jpg |
+| 16-fog-skyline.jpg | Fog, thin | Midtown towers fading with distance, from ground level | 2023-10-01 | Janusz Sobolewski, CC BY 2.0 | https://commons.wikimedia.org/wiki/File:NYC_foggy_skyline.jpg |
+| 17-fog-same-old.jpg | Fog | The skyline in fog | 2018-04-27 | Billie Grace Ward, CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Same_old_(foggy)_skyline_(30780821807).jpg |
 
 Which screenshot each is compared with (docs/shots/): noon: 01, 02, 03; golden hour: 04, 05, 06;
 night: 07, 08, 09; rain: 10, 11, 12.

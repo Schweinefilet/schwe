@@ -808,3 +808,18 @@ no people, in any mode, and nothing that stands for them. The Kiswah's band and 
 material: no lettering is drawn, because none can be drawn faithfully at this distance. The clock's hands read the
 city clock that the interface reads. Mecca's sky cube takes a ground albedo of 0.27/0.23/0.18 instead of 0.12, for
 its marble and pale stone; the other cities' looks are unchanged.
+
+## 2026-12-23 — New York's light, rebuilt for New York only
+
+The [lighting study](docs/new-york/lighting.md) has the causes, measurements, rejected attempts and limits. The
+photographic Manhattan now uses a clear sky scaled to the IES formulas, two shadow maps, a small baked volume for sky
+light, bounce and lamps, and an exposure metered from the light instead of the frame. The frame meter had printed every
+hour as the same pale grey. The grade is unchanged.
+
+All of it is limited to New York so the other cities stay pixel-identical; the study lists which parts would suit them.
+New York's clear evening sky is now deliberately blue, so the test that expects a warm glow after dark skips New York.
+The full version adds about 1 ms a frame at noon on an Apple M5, and the lite version 6%.
+
+Shadows lose the warm glow round the sun as well as the sun, and the ground takes the sky's colour, so shade is blue.
+Glass mirrors the harbour and rivers below the horizon, read from the surroundings' map: without them the dark towers
+were black slabs.

@@ -307,7 +307,7 @@ const SKY_FRAG = /* glsl */ `
     // Long paths need more steps; the ground is near.
     float n = mix(12.0, 32.0, clamp(tMax / 200.0, 0.0, 1.0));
     vec3 T;
-    vec3 L = integrate(o, d, tMax, uSunDir, n, T) * uSunE;
+    vec3 L = TO_RGB(integrate(o, d, tMax, uSunDir, n, T)) * uSunE;
     L += T * uGround * ground;
     // Clouds: their underside where the ray reaches their height, fading into the haze toward the horizon.
     if (d.y > 0.0 && uCloudTh < 1.5) {
@@ -315,7 +315,7 @@ const SKY_FRAG = /* glsl */ `
       vec2 at = d.xz * t + uCloudShift;
       float a = cloudCover(at, uCloudTh) * smoothstep(0.0, 0.12, d.y);
       vec3 Tc;
-      vec3 Lc = integrate(o, d, t, uSunDir, 8.0, Tc) * uSunE;
+      vec3 Lc = TO_RGB(integrate(o, d, t, uSunDir, 8.0, Tc)) * uSunE;
       L = mix(L, Lc + Tc * uCloudLit * mix(1.0, 3.0 * (1.0 + 2.0 * d.y) / 7.0, uCie), a);
     }
     // The city's glow on the air and the clouds after dark: strongest low down and under cloud.
@@ -359,6 +359,7 @@ const AP_FRAG = /* glsl */ `
     vec3 o = vec3(uCamKm.x, uBottom + uCamKm.y, uCamKm.z) + d * depth * (1.0 - scale);
     vec3 T = vec3(1.0);
     vec3 L = depth > 0.0 ? integrate(o, d, depth * scale, uSunDir, clamp(uSlice + 2.0, 2.0, 16.0), T) : vec3(0.0);
+    L = TO_RGB(L);
     L += (1.0 - T) * uGlow;
     gl_FragColor = vec4(uWhich > 0.5 ? T : L, 1.0);
   }
@@ -377,7 +378,9 @@ const halfTarget = (w, h, opts = {}) =>
 // The atmosphere's state and its passes. `update(look)` recomputes the tables and the sky when the sun or
 // the weather changes; `volume(camera)` recomputes the aerial-perspective volume when the viewpoint or lighting changes.
 export class Atmosphere {
-  constructor(renderer, cloudsGlsl) {
+  // `toRgb`: GLSL for a function of that name, from the three wavelengths to linear sRGB (newYorkLight.js).
+  constructor(renderer, cloudsGlsl, { toRgb = null } = {}) {
+    const convert = toRgb ? `${toRgb}\nuniform vec3 uTint;\n#define TO_RGB(v) (toRgb(v) * uTint)\n` : '#define TO_RGB(v) (v)\n'
     this.renderer = renderer
     this.uniforms = {
       uBottom: { value: EARTH.bottom },
@@ -394,6 +397,7 @@ export class Atmosphere {
       uDeckH: { value: 0 },
       uDeckSun: { value: 1 },
       uDeckL: { value: new THREE.Vector3() },
+      uTint: { value: new THREE.Vector3(1, 1, 1) }, // read only with toRgb
     }
     this.transmittance = halfTarget(256, 64)
     this.multi = halfTarget(32, 32)
@@ -405,7 +409,7 @@ export class Atmosphere {
     this.transmittanceQuad = quad(mat(TRANSMITTANCE_FRAG))
     this.multiQuad = quad(mat(MULTI_FRAG, { uGroundAlbedo: { value: new THREE.Vector3(0.1, 0.1, 0.1) } }))
     this.apUniforms = { uSunDir: { value: new THREE.Vector3() }, uCamKm: { value: new THREE.Vector3() }, uInvViewProj: { value: new THREE.Matrix4() }, uSlice: { value: 0 }, uWhich: { value: 0 }, uAir: { value: new THREE.Vector2() }, uDistance: { value: 0 }, uFog: { value: 0 }, uRain: { value: 0 }, uGlow: { value: new THREE.Vector3() } }
-    this.apQuad = quad(mat(AP_FRAG, this.apUniforms))
+    this.apQuad = quad(mat(convert + AP_FRAG, this.apUniforms))
     const ap = () => {
       const t = new THREE.WebGL3DRenderTarget(AP_SIZE, AP_SIZE, AP_SIZE, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false })
       t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter
@@ -436,7 +440,7 @@ export class Atmosphere {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
-      fragmentShader: SKY_FRAG.replace('CLOUDS_GLSL', cloudsGlsl),
+      fragmentShader: convert + SKY_FRAG.replace('CLOUDS_GLSL', cloudsGlsl),
       uniforms: { ...this.uniforms, ...this.skyUniforms },
       side: THREE.BackSide,
       depthTest: false,
@@ -478,6 +482,40 @@ export class Atmosphere {
       })
     )
     this.skyIrradiance = [0, 0, 0]
+    // With toRgb (New York): the glow round the sun by itself, as light on a surface that faces the sun. What the
+    // sky within 40 degrees of it has over the sky at 40 degrees.
+    this.aureole = [0, 0, 0]
+    this.aureoleQuad = !toRgb
+      ? null
+      : quad(
+          new THREE.ShaderMaterial({
+            vertexShader: FULLSCREEN_VERT,
+            fragmentShader: /* glsl */ `
+              uniform samplerCube uEnv;
+              uniform vec3 uSunDir;
+              void main() {
+                vec3 x = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir));
+                vec3 y = cross(uSunDir, x);
+                vec3 sum = vec3(0.0);
+                for (float i = 0.0; i < 24.0; i += 1.0) {
+                  float a = (i + 0.5) / 24.0 * 6.2831853;
+                  vec3 out_ = cos(a) * x + sin(a) * y;
+                  vec3 edge = cos(0.698) * uSunDir + sin(0.698) * out_;
+                  vec3 rim = texture(uEnv, vec3(edge.x, abs(edge.y), edge.z)).rgb;
+                  for (float j = 0.0; j < 12.0; j += 1.0) {
+                    float t = (j + 0.5) / 12.0 * 0.698;
+                    vec3 d = cos(t) * uSunDir + sin(t) * out_;
+                    if (d.y > 0.0) sum += max(texture(uEnv, d).rgb - rim, 0.0) * sin(t) * cos(t);
+                  }
+                }
+                gl_FragColor = vec4(sum * (6.2831853 / 24.0) * (0.698 / 12.0), 1.0);
+              }
+            `,
+            uniforms: { ...this.irrUniforms, uSunDir: this.skyUniforms.uSunDir },
+            depthTest: false,
+            depthWrite: false,
+          })
+        )
   }
 
   pass(mesh, target, layer) {
@@ -513,15 +551,24 @@ export class Atmosphere {
     s.uCloudTh.value = a.cloudTh
     s.uCloudShift.value.fromArray(a.cloudShift)
     s.uCie.value = a.cie ?? 0
+    const px = new Float32Array(4)
+    const read = (quad) => {
+      this.irrUniforms.uEnv.value = this.skyCube.texture
+      this.pass(quad, this.irrTarget)
+      r.readRenderTargetPixels(this.irrTarget, 0, 0, 1, 1, px)
+      return [px[0], px[1], px[2]]
+    }
     this.cubeCamera.update(r, this.skyScene)
+    // The ground in shade is lit by this sky, so it is coloured by it: draw the sky, then the ground under it.
+    if (a.skyAlbedo) {
+      s.uGround.value.fromArray(read(this.irrQuad)).multiplyScalar(a.skyAlbedo / Math.PI)
+      this.cubeCamera.update(r, this.skyScene)
+      this.aureole = read(this.aureoleQuad)
+    }
     const old = this.env
     this.env = this.pmrem.fromCubemap(this.skyCube.texture)
     old?.dispose()
-    this.irrUniforms.uEnv.value = this.skyCube.texture
-    this.pass(this.irrQuad, this.irrTarget)
-    const px = new Float32Array(4)
-    r.readRenderTargetPixels(this.irrTarget, 0, 0, 1, 1, px)
-    this.skyIrradiance = [px[0], px[1], px[2]]
+    this.skyIrradiance = read(this.irrQuad)
     r.setRenderTarget(prev)
     r.autoClear = autoClear
     return this.env.texture
@@ -557,7 +604,7 @@ export class Atmosphere {
 
   dispose() {
     for (const t of [this.transmittance, this.multi, this.apScatter, this.apTransmit, this.skyCube, this.irrTarget]) t.dispose()
-    for (const mesh of [this.transmittanceQuad, this.multiQuad, this.apQuad, this.irrQuad, ...this.skyScene.children]) {
+    for (const mesh of [this.transmittanceQuad, this.multiQuad, this.apQuad, this.irrQuad, this.aureoleQuad, ...this.skyScene.children].filter(Boolean)) {
       mesh.geometry.dispose()
       mesh.material.dispose()
     }

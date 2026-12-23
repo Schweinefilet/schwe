@@ -58,6 +58,7 @@ Dev-only query parameters (none work in a build):
     ?wx=rain|snow|fog|overcast|clear   stand in for the selected city's weather
     ?cam=bearing,elevation,distance,fov[,east,up,north[,near]]   try a view
     ?still                  stop the camera's drift
+    ?view=sun|sky|bounce|vis|shadow|albedo|emit|lamps   one term of New York's light alone
 
 `?lite` and `?lite=0` force the phone or desktop version anywhere. `#london` selects a city. `?real=0`
 keeps the cities plaster in the studio; `?fx=-taa,-ssr` (any of aerial, ibl, pbr, ssr, taa, bloom, wet, shafts, clouds,
@@ -78,6 +79,8 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/tokyo.js        Tokyo classification, windows, shops and bridge lights
     src/city/sydney.js       Sydney classification, windows, quay and street lamps
     src/city/mecca.js        Mecca's windows, valley lamps and roads after dark
+    src/city/real/newYorkLight.js   New York's light: sky scale, exposure, the two shadow maps, the volume of sky,
+                             bounce and lamp light (docs/new-york/lighting.md)
     src/city/real/mecca.js   Mecca's facades, rock, roads and marble; precinct.js (the Kaaba, the mosque, the
                              minarets) and abraj.js (Abraj Al Bait and the clock's dial)
     src/city/relief.js       Sydney's and Mecca's height grids, shared by the build, the ground, the trees and the tests
