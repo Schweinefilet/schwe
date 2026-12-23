@@ -1,12 +1,26 @@
 import * as THREE from 'three'
 
-// New York's light: what the photographic Manhattan does differently from the other cities, kept in one place
-// (docs/new-york/lighting.md has the causes and the measurements). Everything here is used only for New York.
+// Shared photographic light. The ny prefix on shader functions is historical.
+// Keep the roof field in model metres, the shadow transforms in world metres.
+export const LIGHTS = {
+  'new-york': { centre: [0, 0], span: 8192, step: 9, grid: true },
+  london: { centre: [-1295, 642], span: 2560, step: 3.5, grid: false },
+}
+
+function volumeSettings(id) {
+  const { centre, span, step, grid } = LIGHTS[id]
+  return `
+    #define FIELD_CENTRE vec2(${centre[0]}.0, ${centre[1]}.0)
+    #define FIELD_SIZE ${span}.0
+    #define FIELD_STEP ${step.toFixed(1)}
+    ${grid ? '#define GRID_WALLS' : ''}
+  `
+}
 //
 //   1. Colour: the atmosphere is integrated at 680, 550 and 440 nm. Those three numbers are not red, green and
 //      blue. SPECTRAL turns them into linear sRGB.
 //   2. Balance: the clear sky's strength against the sun, held to the IES clear-sky measurements.
-//   3. Shadows: one map fitted to the plinth's own axis, a second for the country in view, both with the
+//   3. Shadows: one map fitted to the model or near view, a second for the country in view, both with the
 //      receiver's own offset in metres and a penumbra that widens with the blocker's distance.
 //   4. Light between buildings: a small volume over the plinth holding, in every direction, how much sky is
 //      seen, the sunlight the walls, roofs and streets throw back, and the lamps' light after dark.
@@ -89,6 +103,30 @@ export function printStops({ alt, cover, rain, fog, snow }) {
   const day = smooth(-4, 6, alt)
   return -(1.5 * low * (1 - 0.5 * cover) + day * (0.95 * smooth(0.6, 1, cover) + 0.55 * rain - 0.5 * fog + 0.05 * snow))
 }
+// Westminster has sky above the subject and the camera almost level.
+// Calibrate the dome against its pale walls. Leave room for the low sun
+// in glass, while preserving the diffuse light under snow and fog.
+export function londonExposure(look, sky, view, most) {
+  const { alt, cover, rain, snow, fog } = look
+  const reading = domeMeter(look, sky, view.bearing, view.elevation)
+  const low = smooth(11, 0, alt) * smooth(-5, -0.5, alt)
+  const deck = smooth(0.56, 1, cover)
+  const stops = (1 - deck) * low * 0.9 + smooth(-4,6,alt) * (deck * 1.13 + rain * 0.44 - 0.62*snow - 0.12*fog)
+  return Math.min(most, 4.85 / Math.max(reading, 1e-6)) * 2 ** -stops
+}
+
+// ACES turns a bright orange towards yellow-green. Lean the white balance
+// against it while the sun is low, and return to the day's setting outside.
+export function londonBalance(day, alt) {
+  const k = smooth(13, 6, alt) * smooth(-3, 1, alt)
+  return day.map((v, i) => v + ([1.035, 0.985, 1.045][i] - v) * k)
+}
+
+// The curve's toe sinks open shade under a high sun. Ease the contrast there;
+// a grey day keeps more of it, and a low sun and the night keep the setting.
+export const londonContrast = (base, { alt, cover, night }) =>
+  base + (0.07 * cover - 0.07 * (1 - cover) * smooth(7, 15, alt)) * (1 - night)
+
 const METER = 4.6 // the dome's reading that prints a sunlit pale wall just under white at noon
 export const nyExposure = (look, sky, { bearing, elevation }, most) => Math.min(most, METER / Math.max(domeMeter(look, sky, bearing, elevation), 1e-6)) * 2 ** printStops(look)
 
@@ -191,13 +229,23 @@ export const lightUniforms = {
   uShores: { value: null }, // the surroundings' map: r is water
   uShoresBox: { value: new THREE.Vector4(0, 1, 0, 1) }, // x0, x1, z0, z1
   uSpecMax: { value: 1e6 }, // the brightest a glint gets, in scene units
-  uSkyGain: { value: 1 },
 }
 
 const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
 
-export function fitPlinth(light, city, dir, size) {
-  const { at, eye, size: s, depth } = aim(light.shadow.camera, fitBox(plinthPoints(city), dir), 20)
+// Include both the camera end (upper floors can enter before the ground)
+// and the corners at the reach. Fit locally, then move the light with the city.
+export function shadowPoints(view, aspect, reach, top) {
+  return [...viewPoints(view, aspect, 0, top), ...viewPoints(view, aspect, reach, top)]
+}
+
+export function fitPlinth(light, city, dir, size, points = plinthPoints(city)) {
+  const { at, eye, size: s, depth } = aim(light.shadow.camera, fitBox(points, dir), 20)
+  if (city.id === 'london') {
+    const shift = new THREE.Vector3(...city.offset)
+    eye.add(shift)
+    at.add(shift)
+  }
   light.position.copy(eye)
   light.target.position.copy(at)
   light.target.updateMatrixWorld()
@@ -227,8 +275,13 @@ export class WideShadow {
     this.target = new THREE.WebGLRenderTarget(size, size, { depthTexture })
     lightUniforms.uWideMap.value = depthTexture
   }
-  render(points, dir) {
+  render(points, dir, offset) {
     const { at, eye, size: s, depth } = aim(this.camera, fitBox(points, dir), 40)
+    if (offset) {
+      const shift = new THREE.Vector3(...offset)
+      eye.add(shift)
+      at.add(shift)
+    }
     this.camera.position.copy(eye)
     this.camera.lookAt(at)
     this.camera.updateMatrixWorld()
@@ -301,6 +354,7 @@ const BAKE_FRAG = /* glsl */ `
   precision highp float;
   uniform sampler2D uHeights;
   uniform sampler2DShadow uShadowMap;
+  uniform vec3 uFieldOrigin;
   uniform mat4 uNearMatrix;
   uniform vec4 uNearFit;
   uniform vec3 uSun;
@@ -313,14 +367,26 @@ const BAKE_FRAG = /* glsl */ `
   const vec3 RAY[${RAYS}] = vec3[${RAYS}](${sphere(RAYS).map((v) => `vec3(${v.map(f).join(', ')})`).join(', ')});
   float roof(vec2 xz) { return 510.0 * textureLod(uHeights, xz / ${REACH}.0 + 0.5, 0.0).r; }
   float lit(vec3 p) {
-    vec4 c = uNearMatrix * vec4(p, 1.0);
+    #ifdef GRID_WALLS
+      vec4 c = uNearMatrix * vec4(p, 1.0);
+    #else
+      vec4 c = uNearMatrix * vec4(p + uFieldOrigin, 1.0);
+    #endif
     if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
     return texture(uShadowMap, vec3(c.xy, c.z - 3.0 / uNearFit.z));
   }
   // The four ways Manhattan's walls face, for a wall met by a ray.
-  vec3 wallNormal(vec3 d) {
+  vec3 wallNormal(vec3 d, vec2 q) {
+    #ifndef GRID_WALLS
+      // Across a roof edge height increases towards the building.
+      vec2 dx = vec2(4.0, 0.0);
+      vec2 g = vec2(roof(q-dx)-roof(q+dx), roof(q-dx.yx)-roof(q+dx.yx));
+      vec2 n = normalize(dot(g,d.xz) < -0.1 ? g : -d.xz);
+      return vec3(n.x, 0.0, n.y);
+    #else
     vec2 a = vec2(dot(d.xz, uAxis), dot(d.xz, vec2(-uAxis.y, uAxis.x)));
     return abs(a.x) > abs(a.y) ? vec3(uAxis.x, 0.0, uAxis.y) * -sign(a.x) : vec3(-uAxis.y, 0.0, uAxis.x) * -sign(a.y);
+    #endif
   }
   // How bright the ground's lamps are: where the buildings close in on a street, not on water or in parks.
   float street(vec2 xz) {
@@ -330,7 +396,7 @@ const BAKE_FRAG = /* glsl */ `
     return (1.0 - g.g) * smoothstep(0.02, 0.5, 1.0 - g.r);
   }
   void main() {
-    vec2 xz = (vUv - 0.5) * ${REACH}.0;
+    vec2 xz = (vUv - 0.5) * FIELD_SIZE + FIELD_CENTRE;
     float y = uY + 2.0;
     // A cell inside a building borrows the nearest open air: its value is only read from outside.
     vec2 at = xz;
@@ -350,7 +416,7 @@ const BAKE_FRAG = /* glsl */ `
     for (int i = 0; i < ${RAYS}; i++) {
       vec3 d = RAY[i];
       float ground = d.y < 0.0 ? y / -d.y : 1e9;
-      float dist = 9.0;
+      float dist = FIELD_STEP;
       float hit = 0.0;
       vec3 q = o;
       float h = 0.0;
@@ -370,7 +436,7 @@ const BAKE_FRAG = /* glsl */ `
           else if (hit > 0.5) {
             // Came down on a roof, or ran into a wall.
             bool top = d.y < 0.0 && h - q.y < -d.y * dist * 0.4;
-            vec3 n = top ? vec3(0.0, 1.0, 0.0) : wallNormal(d);
+            vec3 n = top ? vec3(0.0, 1.0, 0.0) : wallNormal(d,q.xz);
             float nl = max(dot(n, uSun), 0.0);
             vec3 s = top ? vec3(q.x, h + 1.0, q.z) : q - d * dist * 0.3 + n * 2.0;
             v = nl > 0.0 ? (top ? 0.22 : 0.27) * nl * lit(s) : 0.0;
@@ -407,11 +473,13 @@ export class LightVolume {
     const a = city.axisBearing * RAD
     this.material = new THREE.ShaderMaterial({
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: BAKE_FRAG,
+      fragmentShader: volumeSettings(city.id) + BAKE_FRAG,
+      precision: 'highp',
       depthTest: false,
       depthWrite: false,
       uniforms: {
         uHeights: { value: heights },
+        uFieldOrigin: { value: new THREE.Vector3(...city.offset) },
         uGround: { value: ground },
         uShadowMap: { value: null },
         uNearMatrix: lightUniforms.uNearMatrix,
@@ -490,9 +558,9 @@ export class LightVolume {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// What the materials read. `nyP` is the shaded point (world metres) and `nyN` its facing, set by each material.
+// What the materials read. `nyP` is the shaded point (model metres) and `nyN` its facing, set by each material.
 
-export const LIGHT_GLSL = /* glsl */ `
+export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
   // Phones get the same light from fewer samples.
   #ifdef NY_LITE
     #define NY_SEARCH 1
@@ -513,7 +581,6 @@ export const LIGHT_GLSL = /* glsl */ `
   uniform vec3 uSkyIll;
   uniform vec3 uAureole;
   uniform float uSpecMax;
-  uniform float uSkyGain;
   vec3 nyP;
   vec3 nyN;
   float nyLit = 1.0;
@@ -524,18 +591,28 @@ export const LIGHT_GLSL = /* glsl */ `
   // from a fixed distance nearer the sun).
   float nyMap(highp sampler2DShadow map, mat4 m, vec4 fit, vec3 p, vec3 n, float phi, out float inside) {
     float nl = clamp(dot(n, uSunDirW), 0.0, 1.0);
-    vec4 c = m * vec4(p + n * fit.w * (0.55 + 0.75 * sqrt(1.0 - nl * nl)), 1.0);
+    #ifdef GRID_WALLS
+      vec4 c = m * vec4(p + n * fit.w * (0.55 + 0.75 * sqrt(1.0 - nl * nl)), 1.0);
+    #else
+      vec4 c = m * vec4(uOrigin + p + n * fit.w * (0.28 + 0.64 * sqrt(1.0 - nl * nl)), 1.0);
+    #endif
     vec2 e = min(c.xy, 1.0 - c.xy) * fit.xy;
     // (Beyond the map's depth a comparison always fails: under a low sun that is kilometres of country, and it is
     // not in shade.)
     inside = smoothstep(0.0, 120.0, min(min(e.x, e.y), (1.0 - c.z) * fit.z));
     if (inside <= 0.0) return 1.0;
-    c.z -= 0.35 / fit.z;
+    #ifdef GRID_WALLS
+      c.z -= 0.35 / fit.z;
+      const float contact = 0.5;
+    #else
+      c.z -= 0.07 / fit.z;
+      const float contact = 0.15;
+    #endif
     const float far = 220.0;
     float r1 = 0.0047 * far * 2.0;
     float away = 0.0;
     for (int i = 0; i < NY_SEARCH; i++) away += 1.0 - texture(map, vec3(c.xy + vogelDiskSample(i, NY_SEARCH, phi) * r1 / fit.xy, c.z - far / fit.z));
-    float r = max(fit.w * 0.8, mix(0.5, 0.0047 * mix(far, 1.6 * far, away / float(NY_SEARCH)), min(1.0, away)));
+    float r = max(fit.w * 0.8, mix(contact, 0.0047 * mix(far, 1.6 * far, away / float(NY_SEARCH)), min(1.0, away)));
     float s = 0.0;
     for (int i = 0; i < NY_TAPS; i++) s += texture(map, vec3(c.xy + vogelDiskSample(i, NY_TAPS, phi) * r / fit.xy, c.z));
     return s / float(NY_TAPS);
@@ -561,11 +638,11 @@ export const LIGHT_GLSL = /* glsl */ `
 
   // The volume, read a few metres off the surface so a wall does not see its own inside.
   float nyInside(vec3 p) {
-    vec2 d = ${REACH / 2}.0 - 40.0 - abs(p.xz);
+    vec2 d = FIELD_SIZE * 0.5 - 40.0 - abs(p.xz - FIELD_CENTRE);
     return smoothstep(0.0, 200.0, min(d.x, d.y));
   }
   vec3 nyVolUv(vec3 p) {
-    return vec3(p.xz / ${REACH}.0 + 0.5, (clamp(log2(1.0 + max(p.y, 0.0) / 12.0) / ${TOP}, 0.0, 1.0) * ${LAYERS - 1}.0 + 0.5) / ${LAYERS}.0);
+    return vec3((p.xz - FIELD_CENTRE) / FIELD_SIZE + 0.5, (clamp(log2(1.0 + max(p.y, 0.0) / 12.0) / ${TOP}, 0.0, 1.0) * ${LAYERS - 1}.0 + 0.5) / ${LAYERS}.0);
   }
   float nyFacing(vec4 c, vec3 n) { return max(0.0, PI * c.x + 2.0943951 * dot(c.yzw, n)); }
   // softIrradiance above.
@@ -579,14 +656,14 @@ export const LIGHT_GLSL = /* glsl */ `
   // The share of the sky this surface would have in the open that it still sees, with the light that has bounced
   // more than once put back (Jimenez et al. 2016, for a city of albedo 0.22).
   float nySky(vec3 p, vec3 n, float open) {
-    vec4 c = texture(uVolSky, nyVolUv(p + n * 9.0));
+    vec4 c = texture(uVolSky, nyVolUv(p + n * FIELD_STEP));
     float v = clamp(nyFacing(c, n) / (PI * 0.5 * (1.0 + max(n.y, -0.6))), 0.0, 1.0);
     v = mix(open, v, nyInside(p));
     return v / (1.0 - 0.22 * (1.0 - v));
   }
   vec3 nyBounce(vec3 p, vec3 n) {
     if (uSunIll.r < 1e-4) return vec3(0.0);
-    vec4 c = texture(uVolSun, nyVolUv(p + n * 9.0));
+    vec4 c = texture(uVolSun, nyVolUv(p + n * FIELD_STEP));
     // Brick, stone and tar send back a little less blue.
     return nySoft(c, n) * nyInside(p) * uSunIll * vec3(1.08, 0.99, 0.88);
   }
@@ -595,7 +672,7 @@ export const LIGHT_GLSL = /* glsl */ `
   vec3 nyShade(vec3 fromSky, vec3 brdf, vec3 n, float lit) {
     return max(fromSky - brdf * uAureole * max(dot(n, uSunDirW), 0.0) * 0.9 * (1.0 - lit), fromSky * 0.25);
   }
-  float nyLamps(vec3 p, vec3 n) { return nyFacing(texture(uVolLamp, nyVolUv(p + n * 9.0)), n) * nyInside(p); }
+  float nyLamps(vec3 p, vec3 n) { return nyFacing(texture(uVolLamp, nyVolUv(p + n * FIELD_STEP)), n) * nyInside(p); }
 `
 
 // Dev only: ?view=sun|sky|bounce|vis|shadow|albedo|emit|lamps shows one term by itself (add fx=-aerial,-grade,-bloom).
@@ -608,16 +685,17 @@ const VIEWS = import.meta.env?.DEV && {
   albedo: 'diffuseColor.rgb / uViewExp',
   gloss: 'reflectedLight.indirectSpecular',
   emit: 'totalEmissiveRadiance',
+  lamps: 'vec3(nyLamps(nyP, nyN)) / uViewExp',
 }
 const asked = import.meta.env?.DEV ? new URLSearchParams(globalThis.location?.search ?? '').get('view') : null
 export const VIEW = (asked && VIEWS?.[asked]) || null
 export const viewUniform = { value: 1 }
 
 // The changes to three's own lighting code: our shadow in place of its lookup, and glints held to what a lens takes.
-export function relight(shader) {
+export function relight(shader, city = 'new-york') {
   const begin = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap\[ i \][^)]*\)/, 'nyShadow( directionalShadowMap[ i ] )')
   if (!begin.includes('nyShadow')) throw new Error('three changed its shadow lookup')
   Object.assign(shader.uniforms, lightUniforms, { uViewExp: viewUniform })
   shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', begin)
-  if (VIEW) shader.fragmentShader = 'uniform float uViewExp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight = ${VIEW};\n#include <opaque_fragment>`)
+  if (VIEW && (asked !== 'lamps' || city === 'london')) shader.fragmentShader = 'uniform float uViewExp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight = ${VIEW};\n#include <opaque_fragment>`)
 }

@@ -378,7 +378,7 @@ const halfTarget = (w, h, opts = {}) =>
 // The atmosphere's state and its passes. `update(look)` recomputes the tables and the sky when the sun or
 // the weather changes; `volume(camera)` recomputes the aerial-perspective volume when the viewpoint or lighting changes.
 export class Atmosphere {
-  // `toRgb`: GLSL for a function of that name, from the three wavelengths to linear sRGB (newYorkLight.js).
+  // `toRgb`: GLSL for a function of that name, from the three wavelengths to linear sRGB (cityLight.js).
   constructor(renderer, cloudsGlsl, { toRgb = null } = {}) {
     const convert = toRgb ? `${toRgb}\nuniform vec3 uTint;\n#define TO_RGB(v) (toRgb(v) * uTint)\n` : '#define TO_RGB(v) (v)\n'
     this.renderer = renderer

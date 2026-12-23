@@ -823,3 +823,14 @@ The full version adds about 1 ms a frame at noon on an Apple M5, and the lite ve
 Shadows lose the warm glow round the sun as well as the sun, and the ground takes the sky's colour, so shade is blue.
 Glass mirrors the harbour and rivers below the horizon, read from the surroundings' map: without them the dark towers
 were black slabs.
+
+## 2026-12-23 — London takes New York's light, with settings of its own
+
+The [lighting study](docs/london/lighting.md) has the causes, measurements, rejected attempts and limits.
+newYorkLight.js is now cityLight.js, with a `LIGHTS` entry for each city that uses it; New York stays identical
+to the pixel. London's shadow map is fitted to the near view instead of the plinth, its light volume covers Westminster
+in finer cells, and its stonework, roofs and trees take the same light as its walls.
+
+The visible sky is read from the sky that lights the city instead of being painted. A small fitted brightening at the
+horizon and sunlight on the clouds make up for what the coarse sky cube loses. The Palace's floodlight has a source at the foot of
+its walls and fades upward. It stays on all night, because no switch-off schedule was found.

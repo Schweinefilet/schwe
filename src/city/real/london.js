@@ -1,3 +1,5 @@
+import * as THREE from 'three'
+
 // The photoreal London's own materials (materials.js draws them; docs/london/rendering-research.md, sections
 // 6 to 10 and 13). A city of brick: Victorian terraces of London stock brick (yellow-grey, darkened by soot)
 // and red brick under grey Welsh slate, with white stucco in the west and Portland stone for the public
@@ -33,9 +35,12 @@ export const LONDON_FACADE = /* glsl */ `
   // 1.5 m (as New York's), its tint by building; low-iron glass on the Shard's spire.
   Mat ldGlass(vec3 p, float u, float fu, float fy, float r2, float r3, float r4) {
     vec3 tint = r2 < 0.35 ? vec3(0.026, 0.04, 0.042) : r2 < 0.65 ? vec3(0.034, 0.037, 0.041) : r2 < 0.85 ? vec3(0.024, 0.032, 0.048) : vec3(0.045, 0.05, 0.055);
+    // The front of a pane reflects every colour alike. Keep a trace of the body
+    // tint: a teal one turned the low sun's glints olive.
+    tint = mix(vec3(dot(tint, vec3(0.333))), tint, 0.3);
     tint *= mix(0.85, 1.15, r3);
-    Mat vision = glassOf(tint, mix(0.06, 0.1, r4), 0.05);
-    Mat spandrel = glassOf(tint * 1.6, 0.07, 0.2);
+    Mat vision = glassOf(tint + 0.008, mix(0.11, 0.19, r4), 0.12);
+    Mat spandrel = glassOf(tint * 1.6, 0.17, 0.22);
     Mat mullion = Mat(vec3(0.45, 0.46, 0.48), 0.45, 1.0, 0.0);
     float v = pulse(p.y / 3.8 + 0.15, fy / 3.8, 0.72);
     Mat m = mixMat(spandrel, vision, v);
@@ -96,7 +101,7 @@ export const LONDON_FACADE = /* glsl */ `
     }
     // The Abbey, Southwark Cathedral, the Monument, Tower Bridge, the Tower of London (its Kentish rag):
     // stone, lead roofs.
-    if (roof) return Mat(LEAD, 0.5, 0.0, 0.1);
+    if (roof) return Mat(LEAD, 0.36, 0.0, 0.1);
     if (lm == 6) return Mat(RAGSTONE, 0.85, 0.0, 0.8);
     return Mat(vec3(0.46, 0.43, 0.37) * mix(0.92, 1.06, vnoise(vec2(u, p.y) / 9.0)), 0.82, 0.0, 0.75);
   }
@@ -240,7 +245,7 @@ export const LONDON_GROUND = /* glsl */ `
     return k < 0.45 ? vec3(0.29, 0.24, 0.165) : k < 0.58 ? vec3(0.29, 0.11, 0.07) : k < 0.76 ? vec3(0.6, 0.58, 0.53) : k < 0.94 ? vec3(0.33, 0.32, 0.3) : vec3(0.6, 0.58, 0.52);
   }
   // The Thames: brown-grey, opaque with silt, lighter than the other cities' water.
-  const vec3 WATER_BODY = vec3(0.125, 0.085, 0.047);
+  const vec3 WATER_BODY = vec3(0.14, 0.106, 0.071);
   // A tidal river 250 m wide: wider than the Seine, its chop kept up by the tide and the boats.
   float palFetchWind(float U) { return min(U, 7.0); }
   vec3 palStreetLamp(vec2 xz) { return ldStreet(xz); }
@@ -258,12 +263,69 @@ export const LONDON_SELECT = /* glsl */ `
 // Let the same windows interrupt the floodlight as the daylight. Keep the four
 // illuminated clock faces and roof spires independent of the stone wash.
 export const LONDON_GLOW = /* glsl */ `
-  if (vLandmark>=1 && vLandmark<=3) {
-    float light = clamp(fm.albedo.r*2.7,0.04,1.1);
-    float pool = 0.25+0.82*vnoise(vec2(along/9.0,pc.y/22.0));
-    totalEmissiveRadiance *= vec3(1.28,0.92,0.64)*light*pool;
-    if(vLandmark==1 && pc.y>50.0) {
-      vec2 d=vec2(dot(pc.xz-vec2(-1633.4,807.0),axis),pc.y-54.5);
-      if(length(d)<3.35) totalEmissiveRadiance=vec3(1.8,2.0,2.3)*clockGlass(d)*uNight;
+  if (uNight>0.004) {
+    // The western towers fall outside the studio's Abbey selection.
+    bool west = vTop > 35.0 && pc.x < -1880.0 && pc.x > -1912.0 && abs(pc.z-946.0)<22.0;
+    if ((vLandmark>=1 && vLandmark<=3) || west) {
+      totalEmissiveRadiance = uNight * stoneWash(pc,nWorld,fm.albedo, vLandmark==3 || west);
+      if(vLandmark==1 && pc.y>50.0) {
+        vec2 d=vec2(dot(pc.xz-vec2(-1633.4,807.0),axis),pc.y-54.5);
+        if(length(d)<3.35) totalEmissiveRadiance=vec3(1.8,2.0,2.3)*clockGlass(d)*uNight;
+      }
     }
+    if (county(pc)) totalEmissiveRadiance += uNight * stoneWash(pc,nWorld,fm.albedo,true)*0.62;
+    if (vLandmark==12) totalEmissiveRadiance = rimLight()*uNight;
   }`
+
+// Bake the actual lamp instances into a two metre grid. The footprint
+// integrates a downward source over a flat receiver below it.
+export function lampMap(group) {
+  const size = 1024
+  const pixels = new Uint8Array(size * size)
+  for (const mesh of group.children) {
+    const lamps = mesh.geometry.attributes.lamp
+    if (!lamps) continue
+    const poses = mesh.instanceMatrix.array
+    for (let i = 0; i < mesh.count; i++) {
+      if (lamps.getX(i) < 4) continue
+      const x = (poses[i*16+12]+2304)/2
+      const z = (poses[i*16+14]+512)/2
+      const h = poses[i*16+13]
+      if (h < 6) continue
+      for (let j = Math.floor(z)-13; j <= z+13; j++) for (let k = Math.floor(x)-13; k <= x+13; k++) {
+        if (j<0 || k<0 || j>=size || k>=size) continue
+        const rr = 4*((j+0.5-z)**2 + (k+0.5-x)**2)
+        const light = Math.max(0, (1+rr/50)**-1.5-0.02)
+        pixels[j*size+k] = Math.min(255, pixels[j*size+k] + Math.round(255*light))
+      }
+    }
+  }
+  const map = new THREE.DataTexture(pixels, size, size, THREE.RedFormat)
+  map.magFilter = map.minFilter = THREE.LinearFilter
+  map.needsUpdate = true
+  return map
+}
+
+export const LONDON_LIGHT = /* glsl */ `
+  uniform sampler2D uPool;
+  vec3 pool(vec3 p) {
+    if (p.y>26.0) return vec3(0.0);
+    vec2 uv = (p.xz+vec2(2304.0,512.0))/2048.0;
+    return vec3(0.62,0.36,0.16) * texture2D(uPool,uv).r * (1.0-smoothstep(7.0,23.0,p.y));
+  }
+  bool county(vec3 p) {
+    return p.z>558.0 && p.z<768.0 && abs(p.x+1266.0+(p.z-562.0)*0.134)<17.0;
+  }
+  vec3 stoneWash(vec3 p, vec3 n, vec3 albedo, bool pale) {
+    float along = dot(p.xz,vec2(0.992,0.126));
+    float across = dot(p.xz,vec2(-0.126,0.992));
+    float phase = mix(along,across,step(abs(n.z),abs(n.x)));
+    float bay = mod(phase,14.0)-7.0;
+    float height = max(0.0,p.y-4.0);
+    float side = max(0.0, dot(n,vec3(-0.7,-0.18,0.69)));
+    float spot = exp(-bay*bay/(16.0+0.058*height*height));
+    float incident = (0.25+0.75*side)*(0.43+spot)/(1.0+height*height/333.0);
+    return albedo * mix(vec3(3.2,1.47,0.36),vec3(1.64,1.12,0.65),float(pale)) *
+      incident * (1.0-smoothstep(0.06,0.68,n.y));
+  }
+`

@@ -1,7 +1,7 @@
 # New York's light
 
 How the photographic Manhattan is lit, what was wrong with it, and what was measured. Work done against commit
-e3ed0a1 in December 2026, following [the brief](lighting-goal.md). The code is in src/city/real/newYorkLight.js and
+e3ed0a1 in December 2026, following [the brief](lighting-goal.md). The code is in src/city/real/cityLight.js (newYorkLight.js until London joined it) and
 the New York branches of materials.js, look.js, atmosphere.js and RealCity.jsx. The before and after pictures are in
 review/new-york-light/index.html, which is local only because it holds the reference photographs.
 

@@ -3,7 +3,7 @@ import { hotelBays } from './abraj.js'
 import { precinct } from './precinct.js'
 import { opera } from './opera.js'
 import { harbourBridge } from './harbourBridge.js'
-import { realUniforms } from './materials.js'
+import { londonDetail, realUniforms } from './materials.js'
 import { apartments, asahi, sumida } from './sumida.js'
 import { skytree, SKYTREE } from './skytree.js'
 import { seine } from './seine.js'
@@ -222,6 +222,7 @@ function instances(geometry, items, leaves = false) {
       `,
         )
     }
+    if (material.userData.london) return
     shader.uniforms.uDirect = material.userData.sun
     shader.fragmentShader =
       'uniform float uDirect;\n' +
@@ -339,5 +340,6 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     }
   }
   group.add(instances(new THREE.IcosahedronGeometry(0.5, lite ? 0 : 1), trees, leaves))
+  if (city.id === 'london') for (const { material } of group.children) londonDetail(material, city, lite)
   return { group, texture, update: city.id === 'sydney' ? harbourLife(group) : null }
 }

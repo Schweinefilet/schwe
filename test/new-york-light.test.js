@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   LAYERS, SPECTRAL, clearSky, domeMeter, fitBox, irradiance, layerAt, layerHeight, lowSun, nightSky, nyExposure,
   plinthPoints, printStops, project, skyScale, softIrradiance, sphere, toRgb, twilightTint, viewPoints,
-} from '../src/city/real/newYorkLight.js'
+} from '../src/city/real/cityLight.js'
 import { NIGHT_EXPOSURE, realLookFor } from '../src/city/real/look.js'
 import { mieFor, sunAt } from '../src/city/real/atmosphere.js'
 import models from '../src/content/models.json' with { type: 'json' }

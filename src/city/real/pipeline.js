@@ -105,7 +105,15 @@ const AP_FRAG = /* glsl */ `
   }
 
   float gtao(vec2 uv, vec3 P) {
-    const float RADIUS = 50.0; // metres
+    #ifdef WESTMINSTER
+    // At this scale the volume already covers courts and streets. Trace
+    // just the last few metres around piers, parapets and trees.
+    const float RADIUS = 9.0;
+    const int STEPS = 3;
+    #else
+    const float RADIUS = 50.0;
+    const int STEPS = 6;
+    #endif
     float rpx = RADIUS * uProj11 * uRes.y * 0.5 / -P.z;
     if (rpx < 2.0) return 1.0;
     vec3 N = normalAt(uv, P);
@@ -124,8 +132,8 @@ const AP_FRAG = /* glsl */ `
       float n = sign(dot(ortho, pn)) * acos(cosN);
       float h0c = cos(n + G_PI / 2.0);
       float h1c = cos(n - G_PI / 2.0);
-      for (int st = 0; st < 6; st++) {
-        float s = (float(st) + fract(noise * 7.0)) / 6.0;
+      for (int st = 0; st < STEPS; st++) {
+        float s = (float(st) + fract(noise * 7.0)) / float(STEPS);
         s *= s;
         vec2 off = omega * s * rpx / uRes;
         vec3 d0 = viewPos(uv + off) - P;
@@ -158,10 +166,29 @@ const AP_FRAG = /* glsl */ `
       gl_FragColor = vec4(c,1.0); return;
     }
     float dist = length(P);
+    #ifdef WESTMINSTER
+    if (uGtao > 0.0) {
+      float share = uLondonSky > 0.0 ? texture(tColor, vUv).a : 1.0;
+      c *= mix(1.0, gtao(vUv, P), uGtao * share);
+    }
+    #else
     if (uGtao > 0.0) c *= mix(1.0, gtao(vUv, P), uGtao);
+    #endif
     if (uOn < 0.5) { gl_FragColor = vec4(c, 1.0); return; }
     vec3 w = apUvw(vUv, dist);
+    #ifdef WESTMINSTER
+    c = c * texture(tTransmit, w).rgb;
+    vec3 beam = texture(tScatter, w).rgb * uSunE;
+    if (uLondonSky > 0.0) {
+      // Under a low deck forward scattering from the diffuse sky
+      // replaces the missing direct beam. Use the measured transmission.
+      float deck = smoothstep(0.56,1.0,uWeather.x);
+      vec3 T = texture(tTransmit,w).rgb;
+      c += deck * (1.0-T) * uSkyLight * vec3(0.945,1.0,1.045) * 0.052;
+    }
+    #else
     c = c * texture(tTransmit, w).rgb + texture(tScatter, w).rgb * uSunE;
+    #endif
     if (uShafts > 0.5 && uSunDirW.y > 0.0) {
       vec3 ro = (uViewInv * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
       vec3 wp = (uViewInv * vec4(P, 1.0)).xyz;
@@ -186,9 +213,21 @@ const AP_FRAG = /* glsl */ `
           vec3 scat = (uRayleighKm * exp(-h / 8.0) * pr + uMieScatKm * exp(-h / uMieH) * pm) * 0.001;
           lost += (1.0 - lit) * scat * dt * texture(tTransmit, apUvw(vUv, t0 + (float(i) + j) * dt)).rgb;
         }
+        #ifdef WESTMINSTER
+        // Take the shaded air's share out of the scattered beam before its
+        // highlights roll off. Taking it from the finished colour cut black
+        // silhouettes out of the glow whenever the sun stood in the frame.
+        vec3 gone = lost * uSunL;
+        // (Eased in below the horizon: above it no ray enters the slab.)
+        beam *= 1.0 - 0.6 * (1.0 - smoothstep(-0.03, 0.0, rd.y)) * min(1.0, dot(gone, vec3(0.2126,0.7152,0.0722)) / max(1e-6, dot(beam, vec3(0.2126,0.7152,0.0722))));
+        #else
         c = max(c - lost * uSunL, c * 0.2);
+        #endif
       }
     }
+    #ifdef WESTMINSTER
+    c += airHighlight(beam);
+    #endif
     if (uWeather.x >= 0.0) {
       vec3 ray = mat3(uViewInv)*normalize(P);
       if (dist>1450.0) c = skylineAir(c,ray,dist);
@@ -216,10 +255,16 @@ const TAA_FRAG = /* glsl */ `
   vec3 toYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
   vec3 fromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
   // A tone-mapped space for the blend, so a bright pixel does not dominate (Karis 2014).
-  vec3 tm(vec3 c) { return c / (8.0 + max(max(c.r, c.g), c.b)); }
+  #ifdef WESTMINSTER
+  // Compress much brighter outliers relative to the frame after dark.
+  uniform float pivot;
+  #else
+  const float pivot = 8.0;
+  #endif
+  vec3 tm(vec3 c) { return c / (pivot + max(max(c.r, c.g), c.b)); }
   vec3 itm(vec3 c) {
     c = clamp(c, 0.0, 0.995);
-    return 8.0 * c / (1.0 - max(max(c.r, c.g), c.b));
+    return pivot * c / (1.0 - max(max(c.r, c.g), c.b));
   }
 
   // Catmull-Rom history read in nine bilinear taps.
@@ -278,14 +323,31 @@ const TAA_FRAG = /* glsl */ `
     // Clip the history toward the neighbourhood's mean, inside its box of 1.25 sigma.
     // (Never outside the neighbourhood's own range: a box wider than it lets the Catmull-Rom read's
     // overshoot through.)
-    vec3 lo = max(m1 - 1.25 * sigma, nMin);
-    vec3 hi = min(m1 + 1.25 * sigma, nMax);
+    #ifdef WESTMINSTER
+    // At this scale a single spoke or pinnacle can be the only bright
+    // sample in the box. Still reject anything outside the current range.
+    const float width = 1.8;
+    #else
+    const float width = 1.25;
+    #endif
+    vec3 lo = max(m1 - width * sigma, nMin);
+    vec3 hi = min(m1 + width * sigma, nMax);
     vec3 center = 0.5 * (hi + lo);
     vec3 ext = 0.5 * (hi - lo) + 1e-5;
     vec3 v = h - center;
     vec3 a = abs(v / ext);
     float m = max(a.x, max(a.y, a.z));
+    #ifdef WESTMINSTER
+    // A subpixel feature may vanish for one jitter sample. Soften
+    // small corrections, but reject a disocclusion in a single frame.
+    if (m > 1.0) {
+      vec3 clipped = center + v / m;
+      float delta = abs(clipped.x - h.x);
+      h = mix(clipped, h, 0.60 * (1.0 - smoothstep(0.06, 0.22, delta)));
+    }
+    #else
     if (m > 1.0) h = center + v / m;
+    #endif
     h = fromYCoCg(h);
     gl_FragColor = vec4(itm(mix(h, cur, uAlpha)), 1.0);
   }
@@ -384,7 +446,7 @@ const HALTON = (i, b) => {
 }
 
 export class Pipeline {
-  constructor(renderer, atmosphere, { taa = true, bloom = true, ssr = true, smallReflection = false } = {}) {
+  constructor(renderer, atmosphere, { london = false, taa = true, bloom = true, ssr = true, smallReflection = false } = {}) {
     this.renderer = renderer
     this.atmosphere = atmosphere
     this.ssr = ssr
@@ -398,13 +460,16 @@ export class Pipeline {
     this.quadScene.add(this.quad)
     const mat = (frag, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra })
     this.copy = mat(COPY_FRAG, { tColor: { value: null }, tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() } })
-    this.ap = mat(AP_FRAG, {
+    this.ap = mat(london ? '#define WESTMINSTER\n' + AP_FRAG : AP_FRAG, {
       tColor: { value: null },
       tDepth: { value: null },
       uInvProj: { value: new THREE.Matrix4() },
       tScatter: { value: atmosphere.apScatter.texture },
       tTransmit: { value: atmosphere.apTransmit.texture },
       uSunE: { value: 1 },
+      uLondonSky: { value: 0 },
+      tDome: { value: null },
+      uSkyLight: { value: new THREE.Vector3() },
       uOpenSky: { value: 0 },
       uCoastal: { value: 0 },
       uWeather: { value: new THREE.Vector4() },
@@ -428,7 +493,7 @@ export class Pipeline {
       uProj11: { value: 1 },
       uNoise: { value: 0 },
     })
-    this.taaMat = mat(TAA_FRAG, { tColor: { value: null }, tHistory: { value: null }, tDepth: { value: null }, uInvViewProj: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uReset: { value: 1 }, uAlpha: { value: 0.1 } })
+    this.taaMat = mat(london ? '#define WESTMINSTER\n' + TAA_FRAG : TAA_FRAG, { tColor: { value: null }, tHistory: { value: null }, tDepth: { value: null }, uInvViewProj: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uReset: { value: 1 }, uAlpha: { value: london ? 0.07 : 0.1 }, pivot: { value: 8 } })
     this.down = mat(DOWN_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } })
     this.up = mat(UP_FRAG, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() } })
     this.final = mat(FINAL_FRAG, {
@@ -543,6 +608,9 @@ export class Pipeline {
     if (look.beacon) ap.uBeacon.value.fromArray(look.beacon)
     else ap.uBeacon.value.w = 0
     if (l) {
+      ap.uSkyLight.value = look.skyLight
+      ap.uLondonSky.value = look.londonSky
+      ap.tDome.value = look.londonSky ? look.sky : null
       ap.uOpenSky.value = look.openSky ? 1 : 0
       ap.uCoastal.value = look.coastal ? 1 : 0
       ap.uWeather.value.set(look.clouds ? l.cover : 0, Number(look.paris), l.alt, l.fog)
@@ -569,6 +637,7 @@ export class Pipeline {
     if (this.taa) {
       const [prev, next] = this.frame % 2 ? [this.hist[1], this.hist[0]] : [this.hist[0], this.hist[1]]
       const t = this.taaMat.uniforms
+      t.pivot.value = Math.min(8, Math.max(1, 1.15 / look.exposure))
       t.tColor.value = this.apRT.texture
       t.tHistory.value = prev.texture
       t.tDepth.value = this.sceneRT.depthTexture

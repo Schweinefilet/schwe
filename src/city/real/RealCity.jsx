@@ -1,3 +1,4 @@
+import { lampMap } from './london.js'
 import { centre, illuminated } from './eiffel.js'
 import { cityGeometry, towerPower } from './architecture.js'
 import { useEffect, useMemo, useRef } from 'react'
@@ -21,7 +22,7 @@ import { Atmosphere } from './atmosphere.js'
 import { CLOUDS_GLSL } from './clouds.js'
 import { NIGHT_EXPOSURE, exposureFor, realLookFor } from './look.js'
 import { groundGeometry, realBuildingMaterial, realGroundMaterial, realUniforms, towerGeometry } from './materials.js'
-import { LightVolume, SPECTRAL_GLSL, WideShadow, fitPlinth, lightUniforms, nyExposure, skyScale, twilightTint, viewPoints, viewUniform } from './newYorkLight.js'
+import { LIGHTS, LightVolume, SPECTRAL_GLSL, WideShadow, fitPlinth, lightUniforms, londonBalance, londonContrast, londonExposure, nyExposure, shadowPoints, skyScale, twilightTint, viewPoints, viewUniform } from './cityLight.js'
 import { Pipeline } from './pipeline.js'
 
 // New York, Paris and London as photographs: the same models and the same live sun and weather as the studio,
@@ -54,7 +55,7 @@ export const STYLES = {
   mecca: { windowGain: 0.75, streetGain: 1.6, exposure: 1.13, dayExposure: 1.11, rainGlow: 0.035, openSky: true, skyglow: [1.9, 2.7, 4.6], greyKey: 0.14, air: [0.72, 2.0], tone: THREE.ACESFilmicToneMapping, balance: [1.025, 1, 0.985], saturation: 1.01, contrast: 1.04 },
   tokyo: { windowGain: 0.95, streetGain: 4.1, exposure: 1.18, dayExposure: 1.12, rainGlow: 0.07, openSky: true, skyglow: [2, 4.2, 9], greyKey: 0.1, air: [0.26, 1.6], tone: THREE.ACESFilmicToneMapping, balance: [1.02, 1, 1.01], saturation: 1.06, contrast: 1.08 },
   // Cooler stone and stronger street lights along the Thames.
-  london: { windowGain: 0.55, streetGain: 2.65, greyKey: 0.16, air: [0.29, 1.45], tone: THREE.ACESFilmicToneMapping, balance: [1, 1.01, 1.05], saturation: 1.04, contrast: 1.21 },
+  london: { windowGain: 0.44, streetGain: 2.25, greyKey: 0.16, air: [0.32, 0.84], tone: THREE.ACESFilmicToneMapping, balance: [0.99, 1.01, 1.065], saturation: 1.045, contrast: 1.10 },
 }
 
 const maps = (id) => ['ground', 'cover', 'context'].map((part) => `/models/${id}-${part}.png`)
@@ -70,6 +71,8 @@ export function preloadCity(city) {
 
 export default function RealCity({ city, weather, lite = false, still = false, onReady, onTone }) {
   const style = STYLES[city.id]
+  const london = city.id === 'london'
+  const physical = LIGHTS[city.id]
   const ny = city.id === 'new-york'
   const { gl, scene, camera, size } = useThree()
   const { scene: gltf } = useGLTF(city.glb, false, true)
@@ -100,6 +103,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     const geometry = cityGeometry(o, city, groundMap.image)
     const height = city.id === 'mecca' || city.id === 'sydney' ? elevation(gltf) : null
     const detail = detailLayer({geometry, matrixWorld: o.matrixWorld}, coverMap, groundMap, city, lite, towersBin, meta, height)
+    if (london) detail.pools = lampMap(detail.group)
     if (FX.pbr) for (const m of mats) m.userData.uniforms.uHeights.value = detail.texture
     const buildings = new THREE.Mesh(geometry, mats)
     buildings.matrixAutoUpdate = false
@@ -134,7 +138,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     towers.position.set(...city.offset)
     towers.castShadow = towers.receiveShadow = true
     towers.frustumCulled = false
-    if (ny) {
+    if (physical) {
       lightUniforms.uShores.value = contextMap
       lightUniforms.uShoresBox.value.set(meta.box.x0, meta.box.x1, meta.box.z0, meta.box.z1)
     }
@@ -154,6 +158,8 @@ export default function RealCity({ city, weather, lite = false, still = false, o
         mesh.material.dispose()
       }
       detail.texture.dispose()
+      if (detail.pools === realUniforms.uPool.value) realUniforms.uPool.value = null
+      detail.pools?.dispose()
       streets?.dispose()
       for (const t of [groundMap, coverMap, contextMap]) t.dispose()
       towers.geometry.dispose()
@@ -165,8 +171,8 @@ export default function RealCity({ city, weather, lite = false, still = false, o
 
   // The GPU side (tables, targets, passes) lives exactly as long as the component is mounted.
   useEffect(() => {
-    const atmosphere = new Atmosphere(gl, CLOUDS_GLSL, city.id === 'new-york' ? { toRgb: SPECTRAL_GLSL } : {})
-    const pipeline = new Pipeline(gl, atmosphere, { taa: FX.taa, bloom: FX.bloom, ssr: FX.ssr && (!lite || city.id === 'sydney'), smallReflection: lite && city.id === 'sydney' })
+    const atmosphere = new Atmosphere(gl, CLOUDS_GLSL, physical ? { toRgb: SPECTRAL_GLSL } : {})
+    const pipeline = new Pipeline(gl, atmosphere, { london, taa: FX.taa, bloom: FX.bloom, ssr: FX.ssr && (!lite || city.id === 'sydney'), smallReflection: lite && city.id === 'sydney' })
     gpu.current = { atmosphere, pipeline, sky: null }
     const prev = { toneMapping: gl.toneMapping, exposure: gl.toneMappingExposure, autoUpdate: gl.shadowMap.autoUpdate }
     gl.toneMapping = TONE ?? STYLES[city.id].tone
@@ -247,12 +253,12 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     const key = [...l.sunTrue, l.mieExt, l.cover, l.night, l.rain, deckH].map((x) => x.toFixed(3)).join()
     if (key !== gpu.current.sky) {
       gpu.current.sky = key
-      if (ny) atmosphere.uniforms.uTint.value.fromArray(twilightTint(l.alt))
+      if (physical) atmosphere.uniforms.uTint.value.fromArray(twilightTint(l.alt))
       const env = atmosphere.update({
         mie: { ext: l.mieExt, scat: l.mieScat },
         sunDir: l.sunTrue,
         ground: l.ground,
-        skyAlbedo: ny ? 0.12 : 0,
+        skyAlbedo: physical ? 0.12 : 0,
         // Tokyo's lamps are mostly white LEDs: its night air is blue where the others' is amber.
         nightGlow: style.skyglow ? l.nightGlow.map((g, i) => g * style.skyglow[i]) : l.nightGlow,
         cloudLit: l.cloudLit,
@@ -264,14 +270,14 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       })
       scene.environment = FX.ibl ? env : null
       let sky = atmosphere.skyIrradiance
-      if (ny) {
+      if (physical) {
         const k = skyScale(l.alt, sky, l.cover)
         sky = sky.map((v) => v * k)
         scene.environmentIntensity = k
         lightUniforms.uSkyIll.value.fromArray(sky)
         lightUniforms.uAureole.value.fromArray(atmosphere.aureole).multiplyScalar(k)
       }
-      st.exposure = ny ? nyExposure(l, sky, v, NIGHT_EXPOSURE) : exposureFor(l, sky)
+      st.exposure = london ? londonExposure(l, sky, v, NIGHT_EXPOSURE) : ny ? nyExposure(l, sky, v, NIGHT_EXPOSURE) : exposureFor(l, sky)
     }
 
     // The sun.
@@ -285,13 +291,19 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     }
     const d = l.sunDir
     const moved = Math.abs(d[0] - st.shadowDir[0]) + Math.abs(d[1] - st.shadowDir[1]) + Math.abs(d[2] - st.shadowDir[2]) > 0.0015
-    if (moved || st.frames > 0) {
+    if (moved || st.frames > 0 || (london && st.view !== v)) {
+      st.view = v
       st.frames = Math.max(0, st.frames - 1)
       st.shadowDir = [...d]
       if (ny) {
         fitPlinth(sl, city, d, sl.shadow.mapSize.x)
         gpu.current.wide ??= new WideShadow(gl, [buildings, towers], lite ? 1536 : 3072)
         gpu.current.wide.render(viewPoints(v, size.width / size.height), d)
+      } else if (london) {
+        const aspect = size.width / size.height
+        fitPlinth(sl, city, d, sl.shadow.mapSize.x, shadowPoints(v, aspect, 2150, 160))
+        gpu.current.wide ??= new WideShadow(gl, [buildings, towers], lite ? 1536 : 3072)
+        gpu.current.wide.render(shadowPoints(v, aspect, 8300, 350), d, city.offset)
       } else fitShadow(sl, city, d)
       gl.shadowMap.needsUpdate = true
     }
@@ -310,6 +322,8 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       mesh.material.emissive.setRGB(0.014, 0.012, 0.009).multiplyScalar(l.night)
     }
     const ru = realUniforms
+    // Strict Mode can discard a memoized detail group. Bind only the mounted one.
+    if (london) ru.uPool.value = detail.pools
     ru.uSunDirW.value.fromArray(l.sunDir)
     // A sky under an eighth covered casts too little shadow to be worth the noise in every pixel; the
     // reflections still show its clouds (the sky cube keeps them).
@@ -331,7 +345,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     ru.uWindowGain.value = style.windowGain
     ru.uStreetGain.value = style.streetGain
 
-    if (ny) {
+    if (physical) {
       lightUniforms.uSunIll.value.fromArray(l.sunLight).multiplyScalar(l.sunThrough)
       viewUniform.value = st.exposure
       lightUniforms.uSpecMax.value = 5 / st.exposure
@@ -344,19 +358,19 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     pipeline.jitter(camera)
     const beamAngle = t * Math.PI / 5 + 0.31
     pipeline.render(scene, camera, { buildings: [buildings, lights, towers, detail.group, streets?.group].filter(Boolean), ground: [ground, streets?.glow].filter(Boolean), late: [precip.current].filter(Boolean) }, {
-      exposure: st.exposure * (style.exposure ?? 1) * (1 + ((style.dayExposure ?? 1) - 1) * (1 - l.night)) * (city.id === 'new-york' ? 1 : 1 + 0.21 * l.cover * (1 - l.night)),
+      exposure: st.exposure * (style.exposure ?? 1) * (1 + ((style.dayExposure ?? 1) - 1) * (1 - l.night)) * (physical ? 1 : 1 + 0.21 * l.cover * (1 - l.night)),
       // By day a camera meters the frame itself (half its exposure here); after dark the incident reading
       // and its ceiling decide, so the night is not lifted to grey.
       // (New York's exposure is the incident reading alone: a frame meter prints every hour the same grey.)
-      meter: ny ? 0 : 0.6 * (1 - l.night),
+      meter: physical ? 0 : 0.6 * (1 - l.night),
       // A grey day is printed grey, not lifted to a bright one: rain and fog metered darker.
       key: 0.2 * (1 - 0.35 * Math.max(l.rain, l.fog, l.snow * 0.5)) * (1 - (style.greyKey ?? 0) * Math.min(1, Math.max(0, (l.cover - 0.7) / 0.3))),
       exposureMax: NIGHT_EXPOSURE,
       // The grade: a print's contrast and colour, as the reference photographs have (docs/reference.md).
-      balance: FX.grade ? style.balance : [1, 1, 1],
+      balance: FX.grade ? (london ? londonBalance(style.balance, l.alt) : style.balance) : [1, 1, 1],
       saturation: FX.grade ? style.saturation : 1,
-      contrast: FX.grade ? style.contrast : 1,
-      lift: 0.009 * l.night,
+      contrast: FX.grade ? (london ? londonContrast(style.contrast, l) : style.contrast) : 1,
+      lift: (london ? 0.012 : 0.009) * l.night,
       bloom: 0.035 + ((ny ? 0.065 : 0.05) + (style.rainGlow ?? 0) * Math.max(l.rain, l.fog)) * l.night,
       sunE: l.sunE,
       sunDir: l.sunTrue,
@@ -373,19 +387,21 @@ export default function RealCity({ city, weather, lite = false, still = false, o
         ? [centre[0] + city.offset[0], centre[1] + city.offset[2], beamAngle, l.night]
         : null,
       paris: city.id === 'paris',
+      londonSky: london ? scene.environmentIntensity : 0,
       openSky: style.openSky,
       coastal: city.id === 'sydney' || city.id === 'mecca',
       weather: city.id !== 'new-york' ? l : null,
       clouds: FX.clouds,
       origin: city.offset,
-      air: style.air,
+      air: london ? [style.air[0] + 0.21 * l.fog + 0.11 * l.rain, style.air[1] + 0.23 * l.cover] : style.air,
+      skyLight: lightUniforms.uSkyIll.value,
       distance: v.distance,
       fog: l.fog,
       rain: l.rain,
       precipitation: Math.max(l.rain, l.snow) > 0.01,
     })
-    // New York's light between buildings, once the shadow map it reads has the whole model in it.
-    if (ny && !st.frames) {
+    // Light between buildings, once the shadow map it reads has the whole model in it.
+    if (physical && !st.frames) {
       gpu.current.volume ??= new LightVolume(gl, { heights: detail.texture, ground: groundMap, city, lite })
       gpu.current.volume.update(l.sunDir, sl.shadow.map?.depthTexture)
     }
