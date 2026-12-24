@@ -3,7 +3,7 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { FRAMES } from '../src/city/real/camera.js'
 import { realLookFor } from '../src/city/real/look.js'
-import { LIGHTS, fitPlinth, lightUniforms, londonBalance, londonContrast, londonExposure, shadowPoints } from '../src/city/real/cityLight.js'
+import { LIGHTS, fitPlinth, lightUniforms, lowSunBalance, easedContrast, nearExposure, shadowPoints } from '../src/city/real/cityLight.js'
 import { lampMap } from '../src/city/real/london.js'
 
 const city = { id: 'london', lat: 51.508, lon: -0.101, tz: 'Europe/London', offset: [40000, 0, 0] }
@@ -39,7 +39,7 @@ test('the Westminster light volume encloses the Palace and Eye at a finer pitch 
 
 test('the London dome meter is bounded, responds to daylight and separates rain from snow', () => {
   const look = at('11-22T12:00')
-  const meter = (l, sky) => londonExposure(l, [sky,sky,sky], view.wide, 1.15)
+  const meter = (l, sky) => nearExposure(l, [sky,sky,sky], view.wide, 1.15)
   assert.ok(meter(look, 40) < meter(look, 10))
   assert.equal(meter(at('11-22T23:00'), 0), 1.15)
   const grey = { ...look, cover: 1, sunThrough: 0 }
@@ -53,7 +53,7 @@ test('lamp pools follow the lamp positions, fall off, and exclude lights below s
   const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), 2)
   mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-1569, 8, 791))
   mesh.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-1369, 3, 791))
-  const texture = lampMap({children:[mesh]})
+  const texture = lampMap({children:[mesh]}, LIGHTS.london.lamps)
   const pixel = texture.image.data
   const centre = 651*1024 + 367
   assert.ok(pixel[centre] > pixel[centre+3] && pixel[centre+3] > 0)
@@ -66,17 +66,17 @@ test('lamp pools follow the lamp positions, fall off, and exclude lights below s
 
 test('the low-sun white balance eases in and out and leaves noon and night alone', () => {
   const day = [0.99, 1.01, 1.065]
-  for (const alt of [18, 40, 62, -4, -20]) assert.deepEqual(londonBalance(day, alt), day)
-  const low = londonBalance(day, 3)
+  for (const alt of [18, 40, 62, -4, -20]) assert.deepEqual(lowSunBalance(day, alt), day)
+  const low = lowSunBalance(day, 3)
   assert.ok(low[0] / low[1] > day[0] / day[1])
   for (let alt = -5; alt < 15; alt += 0.1) {
-    const a = londonBalance(day, alt), b = londonBalance(day, alt + 0.1)
+    const a = lowSunBalance(day, alt), b = lowSunBalance(day, alt + 0.1)
     assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 0.003))
   }
 })
 
 test('contrast eases for open shade under a high sun, and never after dark', () => {
-  const at = (alt, cover, night) => londonContrast(1.1, { alt, cover, night })
+  const at = (alt, cover, night) => easedContrast(1.1, { alt, cover, night })
   assert.ok(at(18, 0, 0) < at(5, 0, 0))
   assert.equal(at(5, 0, 0), 1.1)
   assert.equal(at(-20, 0.5, 1), 1.1)

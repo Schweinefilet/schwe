@@ -1,19 +1,52 @@
 import * as THREE from 'three'
+import { centre } from './eiffel.js'
 
 // Shared photographic light. The ny prefix on shader functions is historical.
 // Keep the roof field in model metres, the shadow transforms in world metres.
 export const LIGHTS = {
-  'new-york': { centre: [0, 0], span: 8192, step: 9, grid: true },
-  london: { centre: [-1295, 642], span: 2560, step: 3.5, grid: false },
+  'new-york': { centre: [0, 0], span: 8192, step: 9, grid: true, street: 'nyStreet(vModel.xz)' },
+  london: {
+    centre: [-1295, 642], span: 2560, step: 3.5, grid: false, street: 'ldStreet(pc.xz)',
+    near: { reach: 2150, top: 160, wide: 8300, wideTop: 350 },
+    lamps: { x: -2304, z: -512, least: 4 },
+    meter: { key: 4.85, low: 0.9, deck: 1.13, rain: 0.44, snow: 0.62, fog: 0.12 },
+    haze: { fog: 0.21, rain: 0.11, cover: 0.23 },
+    // Slope variance the resolved waves carry, and how much snow lies on a roof.
+    waves: 0.024, snow: 1.4,
+  },
+  // The lens stands 260 m over Passy. The volume and the lamps cover the near city from the Trocadéro to the
+  // Invalides; the shadow map reaches past the tower's own shadow on the right bank.
+  paris: {
+    centre: [-1660, 20], span: 2560, step: 3.5, grid: false, street: 'paStreet(pc.xz)',
+    near: { reach: 2150, top: 330, wide: 8300, wideTop: 350 },
+    lamps: { x: -2560, z: -1100, least: 2, most: 30 },
+    // Colour balance under a low sun (lowSunBalance).
+    balance: [1.03, 1, 1.0],
+    // The lit tower as four sources up its axis: their heights and strengths, and how wide each is.
+    tower: { at: centre, heights: [30, 85, 165, 250], power: [15000, 10000, 6000, 3000], size: [48, 26, 14, 9] },
+    meter: { key: 4.85, glare: 2.1, low: 0.75, deck: 1.1, rain: 0.2, snow: 0.62, fog: 0.12 },
+    haze: { fog: 0.21, rain: 0.11, cover: 0.1 },
+    waves: 0.024, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.07,
+    // How rough a wet surface is: zinc laid in seams and worn paving pond in places, not in sheets.
+    film: { roof: 'mix(0.26, 0.62, vnoise(pc.xz / 6.0))', piece: '0.44' },
+  },
 }
+// Cities seen from close by, London and Paris: the light is fitted to the near view, and the stonework, roofs, trees and
+// boats, the visible sky and the contact shade all share it. New York is seen whole, from 14 km.
+export const isNear = (id) => !!LIGHTS[id]?.near
 
 function volumeSettings(id) {
-  const { centre, span, step, grid } = LIGHTS[id]
+  const { centre, span, step, grid, tower } = LIGHTS[id]
   return `
     #define FIELD_CENTRE vec2(${centre[0]}.0, ${centre[1]}.0)
     #define FIELD_SIZE ${span}.0
     #define FIELD_STEP ${step.toFixed(1)}
     ${grid ? '#define GRID_WALLS' : ''}
+    ${!tower ? '' : `
+      #define TOWER
+      const vec3 TOWER_AT[4] = vec3[4](${tower.heights.map((h) => `vec3(${[tower.at[0], h, tower.at[1]].map(f).join(', ')})`).join(', ')});
+      const vec4 TOWER_I = vec4(${tower.power.map(f).join(', ')});
+      const vec4 TOWER_R = vec4(${tower.size.map(f).join(', ')});`}
   `
 }
 //
@@ -87,14 +120,14 @@ export function lowSun(E, altDeg, mieExt) {
 // Exposure, for a camera rather than for the pavement. A meter lying on level ground reads a low sun as next to
 // nothing, and every wall that faces it prints white. A hand meter's dome, held at the subject and pointed at the
 // lens, answers to the light on what the lens sees: (1 + cos) / 2 of the sun, and the sky.
-export function domeMeter({ sunTrue, sunLight, sunThrough }, sky, bearing, elevation) {
+export function domeMeter({ sunTrue, sunLight, sunThrough }, sky, bearing, elevation, glare = 0.7) {
   const b = bearing * RAD
   const e = elevation * RAD
   const lens = [-Math.sin(b) * Math.cos(e), Math.sin(e), Math.cos(b) * Math.cos(e)]
   const cos = lens[0] * sunTrue[0] + lens[1] * sunTrue[1] + lens[2] * sunTrue[2]
   // Looking toward the sun (a June morning's stands up the island), the lit air itself fills the frame.
   const into = Math.max(0, -cos)
-  return luma(sunLight) * sunThrough * (0.5 + 0.5 * cos + 0.7 * into * into) + luma(sky)
+  return luma(sunLight) * sunThrough * (0.5 + 0.5 * cos + glare * into * into) + luma(sky)
 }
 // How far below middle grey each light is printed, in stops: a photographer holds a grey day, rain, dusk and dawn
 // down, or they all print as the same bright noon. After dark the night's own exposure takes over.
@@ -103,28 +136,40 @@ export function printStops({ alt, cover, rain, fog, snow }) {
   const day = smooth(-4, 6, alt)
   return -(1.5 * low * (1 - 0.5 * cover) + day * (0.95 * smooth(0.6, 1, cover) + 0.55 * rain - 0.5 * fog + 0.05 * snow))
 }
-// Westminster has sky above the subject and the camera almost level.
-// Calibrate the dome against its pale walls. Leave room for the low sun
+// The near cities have sky above the subject and the camera almost level.
+// Calibrate the dome against their pale walls. Leave room for the low sun
 // in glass, while preserving the diffuse light under snow and fog.
-export function londonExposure(look, sky, view, most) {
+export function nearExposure(look, sky, view, most, m = LIGHTS.london.meter) {
   const { alt, cover, rain, snow, fog } = look
-  const reading = domeMeter(look, sky, view.bearing, view.elevation)
+  // A sun inside the frame fills it; above the frame's top edge it no longer does.
+  const glare = 0.7 + ((m.glare ?? 0.7) - 0.7) * smooth(13, 6, alt)
+  const reading = domeMeter(look, sky, view.bearing, view.elevation, glare)
   const low = smooth(11, 0, alt) * smooth(-5, -0.5, alt)
   const deck = smooth(0.56, 1, cover)
-  const stops = (1 - deck) * low * 0.9 + smooth(-4,6,alt) * (deck * 1.13 + rain * 0.44 - 0.62*snow - 0.12*fog)
-  return Math.min(most, 4.85 / Math.max(reading, 1e-6)) * 2 ** -stops
+  const stops = (1 - deck) * low * m.low + smooth(-4,6,alt) * (deck * m.deck + rain * m.rain - m.snow*snow - m.fog*fog)
+  return Math.min(most, m.key / Math.max(reading, 1e-6)) * 2 ** -stops
+}
+
+// A lens pointed at the sun scatters some of it over the whole picture, so its deepest shade is not black: the share
+// of the frame's light to spread (the bloom's), at most `most`, for a sun low enough to stand in the frame.
+export function lensVeil({ alt, sunTrue, sunThrough }, { bearing, elevation }, most = 0) {
+  if (!most) return 0
+  const b = bearing * RAD
+  const e = elevation * RAD
+  const into = Math.max(0, Math.sin(b) * Math.cos(e) * sunTrue[0] - Math.sin(e) * sunTrue[1] - Math.cos(b) * Math.cos(e) * sunTrue[2])
+  return most * into ** 8 * smooth(13, 6, alt) * smooth(-0.6, 0.4, alt) * sunThrough
 }
 
 // ACES turns a bright orange towards yellow-green. Lean the white balance
 // against it while the sun is low, and return to the day's setting outside.
-export function londonBalance(day, alt) {
+export function lowSunBalance(day, alt, low = [1.035, 0.985, 1.045]) {
   const k = smooth(13, 6, alt) * smooth(-3, 1, alt)
-  return day.map((v, i) => v + ([1.035, 0.985, 1.045][i] - v) * k)
+  return day.map((v, i) => v + (low[i] - v) * k)
 }
 
 // The curve's toe sinks open shade under a high sun. Ease the contrast there;
 // a grey day keeps more of it, and a low sun and the night keep the setting.
-export const londonContrast = (base, { alt, cover, night }) =>
+export const easedContrast = (base, { alt, cover, night }) =>
   base + (0.07 * cover - 0.07 * (1 - cover) * smooth(7, 15, alt)) * (1 - night)
 
 const METER = 4.6 // the dome's reading that prints a sunlit pale wall just under white at noon
@@ -223,6 +268,8 @@ export const lightUniforms = {
   uVolSky: { value: null },
   uVolSun: { value: null },
   uVolLamp: { value: null },
+  uVolTower: { value: null }, // how much of each of the lit tower's four sources is seen (Paris)
+  uTowerOn: { value: 0 },
   uSunIll: { value: new THREE.Vector3() }, // the sun on the city through the clouds, for the bounce
   uSkyIll: { value: new THREE.Vector3() }, // the sky on level ground
   uAureole: { value: new THREE.Vector3() }, // the glow round the sun, on a surface facing it (atmosphere.js)
@@ -241,7 +288,7 @@ export function shadowPoints(view, aspect, reach, top) {
 
 export function fitPlinth(light, city, dir, size, points = plinthPoints(city)) {
   const { at, eye, size: s, depth } = aim(light.shadow.camera, fitBox(points, dir), 20)
-  if (city.id === 'london') {
+  if (isNear(city.id)) {
     const shift = new THREE.Vector3(...city.offset)
     eye.add(shift)
     at.add(shift)
@@ -262,7 +309,8 @@ export class WideShadow {
     this.scene = new THREE.Scene()
     this.material = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide })
     for (const m of meshes) {
-      const copy = new THREE.Mesh(m.geometry, this.material)
+      const copy = m.isInstancedMesh ? new THREE.InstancedMesh(m.geometry, this.material, m.count) : new THREE.Mesh(m.geometry, this.material)
+      if (m.isInstancedMesh) copy.instanceMatrix = m.instanceMatrix
       copy.frustumCulled = false
       copy.matrixAutoUpdate = false
       m.updateMatrixWorld(true)
@@ -412,6 +460,26 @@ const BAKE_FRAG = /* glsl */ `
       y = max(y, low + 1.0);
     }
     vec3 o = vec3(at.x, y, at.y);
+    #ifdef TOWER
+    if (uWhich > 2.5) {
+      vec4 seen = vec4(0.0);
+      for (int i = 0; i < 4; i++) {
+        vec3 to = TOWER_AT[i] - o;
+        float open = 1.0;
+        for (int k = 0; k < 40; k++) {
+          float t = 7.0 * pow(1.13, float(k)) / max(1.0, length(to));
+          if (t > 0.97) break;
+          vec3 q = o + to * t;
+          // A source tens of metres wide: a roof's edge dims it gradually.
+          float soft = 1.0 + TOWER_R[i] * t * 0.6;
+          open = min(open, smoothstep(-soft, soft, q.y - roof(q.xz)));
+        }
+        seen[i] = open;
+      }
+      gl_FragColor = seen;
+      return;
+    }
+    #endif
     vec4 sum = vec4(0.0);
     for (int i = 0; i < ${RAYS}; i++) {
       vec3 d = RAY[i];
@@ -470,6 +538,7 @@ export class LightVolume {
     this.sky = target()
     this.lamp = target()
     this.sun = [target(), target()]
+    this.tower = LIGHTS[city.id].tower ? target() : null
     const a = city.axisBearing * RAD
     this.material = new THREE.ShaderMaterial({
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -498,6 +567,7 @@ export class LightVolume {
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
     lightUniforms.uVolSky.value = this.sky.texture
     lightUniforms.uVolLamp.value = this.lamp.texture
+    if (this.tower) lightUniforms.uVolTower.value = this.tower.texture
     lightUniforms.uVolSun.value = this.sun[0].texture
   }
 
@@ -531,6 +601,7 @@ export class LightVolume {
         this.pass(this.sky, 0, k)
         this.pass(this.sun[0], 1, k)
         this.pass(this.lamp, 2, k)
+        if (this.tower) this.pass(this.tower, 3, k)
       }
       return
     }
@@ -550,10 +621,10 @@ export class LightVolume {
   }
 
   dispose() {
-    for (const t of [this.sky, this.lamp, ...this.sun]) t.dispose()
+    for (const t of [this.sky, this.lamp, this.tower, ...this.sun]) t?.dispose()
     this.mesh.geometry.dispose()
     this.material.dispose()
-    for (const k of ['uVolSky', 'uVolLamp', 'uVolSun']) lightUniforms[k].value = null
+    for (const k of ['uVolSky', 'uVolLamp', 'uVolSun', 'uVolTower']) lightUniforms[k].value = null
   }
 }
 
@@ -672,6 +743,25 @@ export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
   vec3 nyShade(vec3 fromSky, vec3 brdf, vec3 n, float lit) {
     return max(fromSky - brdf * uAureole * max(dot(n, uSunDirW), 0.0) * 0.9 * (1.0 - lit), fromSky * 0.25);
   }
+  #ifdef TOWER
+  // The lit tower's light on a surface: four sources up its axis, each as wide as the lattice there, and what the
+  // roofs between leave of them (baked, uWhich 3).
+  uniform mediump sampler3D uVolTower;
+  uniform float uTowerOn;
+  vec3 towerLight(vec3 p, vec3 n) {
+    if (uTowerOn < 0.004) return vec3(0.0);
+    vec4 seen = mix(vec4(1.0), texture(uVolTower, nyVolUv(p + n * FIELD_STEP)), nyInside(p));
+    float sum = 0.0;
+    for (int i = 0; i < 4; i++) {
+      vec3 to = TOWER_AT[i] - p;
+      float r2 = dot(to, to);
+      float wide = TOWER_R[i] / sqrt(r2 + TOWER_R[i] * TOWER_R[i]);
+      float facing = max(0.0, dot(n, to) * inversesqrt(r2 + 1.0) + 0.4 * wide) / (1.0 + 0.4 * wide);
+      sum += seen[i] * TOWER_I[i] * facing / (r2 + TOWER_R[i] * TOWER_R[i]);
+    }
+    return vec3(1.0, 0.53, 0.17) * sum * uTowerOn;
+  }
+  #endif
   float nyLamps(vec3 p, vec3 n) { return nyFacing(texture(uVolLamp, nyVolUv(p + n * FIELD_STEP)), n) * nyInside(p); }
 `
 
@@ -697,5 +787,5 @@ export function relight(shader, city = 'new-york') {
   if (!begin.includes('nyShadow')) throw new Error('three changed its shadow lookup')
   Object.assign(shader.uniforms, lightUniforms, { uViewExp: viewUniform })
   shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', begin)
-  if (VIEW && (asked !== 'lamps' || city === 'london')) shader.fragmentShader = 'uniform float uViewExp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight = ${VIEW};\n#include <opaque_fragment>`)
+  if (VIEW && (asked !== 'lamps' || isNear(city))) shader.fragmentShader = 'uniform float uViewExp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight = ${VIEW};\n#include <opaque_fragment>`)
 }

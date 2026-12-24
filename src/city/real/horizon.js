@@ -4,8 +4,8 @@
 import { CLOUDS_GLSL } from './clouds.js'
 
 export const HORIZON = /* glsl */ `
-  #ifdef WESTMINSTER
-  uniform float uLondonSky;
+  #ifdef NEAR_CITY
+  uniform float uSkyGain;
   uniform samplerCube tDome;
   uniform vec3 uSkyLight;
   #endif
@@ -71,7 +71,7 @@ export const HORIZON = /* glsl */ `
     return vec4(lit, alpha * mix(1.0, 0.55, dark * (1.0 - storm)));
   }
 
-  #ifdef WESTMINSTER
+  #ifdef NEAR_CITY
   // Roll off the forward-scattering peak separately from buildings,
   // reflections and the solar disc. Keep the hue of the scattered beam.
   vec3 airHighlight(vec3 c) {
@@ -87,13 +87,13 @@ export const HORIZON = /* glsl */ `
     float day = smoothstep(-5.5, 4.5, uWeather.z);
     float sunset = (1.0-smoothstep(0.0, 12.0, abs(uWeather.z))) * smoothstep(-7.0, -1.0, uWeather.z);
 
-    #ifdef WESTMINSTER
-    if (uLondonSky > 0.0) {
+    #ifdef NEAR_CITY
+    if (uSkyGain > 0.0) {
       // The horizon texels straddle the ground and sky hemispheres.
       // Blend into the diffuse deck where the shallow ray never reaches it.
       float h = max(0.0, ray.y);
-      vec3 low = textureCube(tDome, normalize(vec3(ray.x, 0.036+h, ray.z))).rgb * uLondonSky;
-      vec3 upper = textureCube(tDome, normalize(vec3(ray.x, 0.84+h, ray.z))).rgb * uLondonSky;
+      vec3 low = textureCube(tDome, normalize(vec3(ray.x, 0.036+h, ray.z))).rgb * uSkyGain;
+      vec3 upper = textureCube(tDome, normalize(vec3(ray.x, 0.84+h, ray.z))).rgb * uSkyGain;
       vec3 dome = mix(low, upper, 0.12 + 0.84*smoothstep(0.0, 0.08, h));
       vec3 diffuse = uSkyLight / 3.141593;
       // At grazing angles aerosols desaturate the whole low-resolution
@@ -101,7 +101,7 @@ export const HORIZON = /* glsl */ `
       // retaining the computed brightness and forward-scattered glow.
       float lowSun = smoothstep(-2.5,0.5,uWeather.z) * (1.0-smoothstep(5.0,13.0,uWeather.z));
       vec3 rayleigh = vec3(0.005802,0.013558,0.0331);
-      float blue = smoothstep(0.0,mix(0.104,0.075,lowSun),h) * (1.0-storm) * smoothstep(-6.0,0.0,uWeather.z);
+      float blue = smoothstep(0.0,mix(0.104,0.075,lowSun)*(1.0+uWeather.y),h) * (1.0-storm) * smoothstep(-6.0,0.0,uWeather.z);
       blue *= 1.0 - smoothstep(0.4,0.94,dot(ray,uTrueSun));
       dome = mix(dome, diffuse*rayleigh/0.0145, mix(0.6,0.74,lowSun)*blue);
       // The long path brightens the limb within a few degrees of the ground,
@@ -130,6 +130,11 @@ export const HORIZON = /* glsl */ `
       float disc = 1.0-smoothstep(0.0043,0.0052,length(ray-uTrueSun));
       dome = airHighlight(dome);
       dome += vec3(27.0,21.0,13.0)*disc*(1.0-cover)*uIncident;
+      if (uWeather.y > 0.5) {
+        // Paris's June sun rises in the frame. Its light spread by the haze and the lens, widest when it is low.
+        float away = length(ray-uTrueSun);
+        dome += vec3(3.0,1.9,0.62) * (0.8*exp(-away/0.011) + 0.3*exp(-away/0.06)) * (1.0-storm) * (1.0-uWeather.w) * smoothstep(-0.8,0.6,uWeather.z) * uIncident;
+      }
       float veil = mix(smoothstep(4200.0,11200.0,range), smoothstep(1900.0,8700.0,range), storm);
       return mix(c, dome, mix(veil, smoothstep(1300.0,3600.0,range), uWeather.w));
     }

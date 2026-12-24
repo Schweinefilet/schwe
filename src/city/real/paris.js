@@ -20,11 +20,11 @@ export const PARIS_FACADE = /* glsl */ `
     vec3(0.5, 0.44, 0.35), vec3(0.43, 0.39, 0.33), vec3(0.56, 0.52, 0.45), vec3(0.35, 0.32, 0.28), vec3(0.34, 0.2, 0.13)
   );
   const float STONE_P[5] = float[5](0.95, 0.95, 0.7, 0.95, 0.85);
-  const float STONE_CUM[5] = float[5](0.42, 0.7, 0.86, 0.96, 1.0);
+  const float STONE_CUM[5] = float[5](0.42, 0.7, 0.86, 1.0, 1.0);
   // Zinc's patina (zinc carbonate: a matte blue-grey dielectric, not bare metal), slate, wrought iron
   // painted black, gold leaf, lead.
-  const vec3 ZINC = vec3(0.19, 0.205, 0.23);
-  const vec3 SLATE = vec3(0.055, 0.058, 0.068);
+  const vec3 ZINC = vec3(0.205, 0.211, 0.222);
+  const vec3 SLATE = vec3(0.058, 0.06, 0.066);
   const vec3 IRON = vec3(0.022, 0.023, 0.025);
 
   const vec3 GOLD = vec3(1.0, 0.77, 0.34);
@@ -79,14 +79,15 @@ export const PARIS_FACADE = /* glsl */ `
       }
       return Mat(a, rough, 0.0, 0.25 * flatRoof);
     }
-    vec2 along = normalize(vec2(-n.z, n.x));
+    // (An underside, now and then a pixel of one, faces no way along the wall.)
+    vec2 along = normalize(vec2(-n.z, n.x) + vec2(1e-6));
     float u = dot(p.xz, along);
     float fu = max(fwidth(u), 1e-3);
     float fy = max(fwidth(p.y), 1e-3);
     if (tower) {
       // Dark glass and anodised aluminium (Montparnasse, the towers of the Front de Seine), or a concrete
       // frame with ribbon windows.
-      if (r1 < 0.45) {
+      if (r1 < 0.15) {
         Mat vision = glassOf(vec3(0.03, 0.032, 0.035) * mix(0.85, 1.2, r3), 0.08, 0.06);
         Mat frame = Mat(vec3(0.16, 0.15, 0.14), 0.45, 0.9, 0.0);
         float v = pulse(p.y / 3.4 + 0.15, fy / 3.4, 0.62);
@@ -153,6 +154,16 @@ export const PARIS_FACADE = /* glsl */ `
 
 // The ground's palette (materials.js reads these): paving, the Seine, the surroundings' walls and roofs.
 export const PARIS_GROUND = /* glsl */ `
+  // The lit tower in the river, for a phone that traces nothing: where the mirrored ray passes its axis, how high.
+  vec3 reflectedTower(vec3 p, vec3 ray) {
+    vec2 to = vec2(-1867.6, 81.5) - p.xz;
+    float t = dot(to, ray.xz) / max(1e-4, dot(ray.xz, ray.xz));
+    if (t < 0.0) return vec3(0.0);
+    float y = t * ray.y;
+    float wide = y < 57.0 ? mix(62.0, 36.0, y / 57.0) : y < 116.0 ? mix(36.0, 19.0, (y - 57.0) / 59.0) : mix(17.0, 5.0, clamp((y - 116.0) / 160.0, 0.0, 1.0));
+    float hit = (1.0 - smoothstep(0.6 * wide, 1.4 * wide, length(to - t * ray.xz))) * (1.0 - smoothstep(270.0, 300.0, y));
+    return vec3(1.5, 0.8, 0.26) * hit;
+  }
   // Asphalt (dark, the carriageways) to the paler paving of squares and the gravel of the Champ de Mars and
   // the Esplanade des Invalides; plane trees' and lawns' November olive.
   vec3 palPaving(float open, float grain) {
@@ -164,21 +175,21 @@ export const PARIS_GROUND = /* glsl */ `
   // The surroundings' roofs: zinc and slate in the city, red tiles on the low houses of the suburbs.
   vec3 palCtxRoof(float k2, float h) {
     if (h < 11.0 && k2 < 0.6) return vec3(0.28, 0.12, 0.07);
-    return k2 < 0.6 ? vec3(0.19, 0.205, 0.23) : k2 < 0.85 ? vec3(0.06, 0.063, 0.072) : vec3(0.3, 0.29, 0.28);
+    return k2 < 0.6 ? vec3(0.205, 0.211, 0.222) : k2 < 0.85 ? vec3(0.06, 0.063, 0.072) : vec3(0.3, 0.29, 0.28);
   }
   // Their walls: limestone and render, some brick.
   vec3 palCtxWall(float k, float h) {
     return k < 0.45 ? vec3(0.5, 0.44, 0.35) : k < 0.72 ? vec3(0.43, 0.39, 0.33) : k < 0.9 ? vec3(0.56, 0.52, 0.45) : k < 0.95 ? vec3(0.34, 0.2, 0.13) : vec3(0.33, 0.32, 0.3);
   }
   // The Seine: olive and turbid, darker than the sky it reflects.
-  const vec3 WATER_BODY = vec3(0.034, 0.058, 0.044);
+  const vec3 WATER_BODY = vec3(0.07, 0.088, 0.052);
   // A river's fetch is its width: whatever the wind, its waves stay short and its surface calm.
   float palFetchWind(float U) { return min(U, 4.0); }
   vec3 palStreetLamp(vec2 xz) { return paStreet(xz); }
   // The surroundings after dark. From 7.5 degrees up the relief shows walls and roofs and hides most of its
   // streets, and its towers' boxes were all that showed: a dark band where the Saint-Cloud photograph
   // (08) has a carpet of lights to the horizon. Their lamps and windows brighter.
-  const float CTX_NIGHT = 2.5;
+  const float CTX_NIGHT = 1.9;
 
   // Granite setts ("pavés") on the quays, the squares and the open ground near the river: rough grey stone
   // whose joints (a fifth of the surface) hold the rain first (Lagarde, "Water drop 3b", 2013).
@@ -194,6 +205,85 @@ export const PARIS_GROUND = /* glsl */ `
     r = mix(r, rs, setts);
   }
 `
+
+// ---------------------------------------------------------------------------------------------------
+// Light after dark
+
+// Floodlight from the foot of a wall: a lamp every nine metres, each a pool that widens and fades as it climbs.
+export const PARIS_LIGHT = /* glsl */ `
+  vec3 paWash(vec3 p, vec3 n, vec3 albedo, float top) {
+    vec2 along = normalize(vec2(-n.z, n.x) + vec2(1e-5));
+    float x = dot(p.xz, along);
+    float bay = mod(x, 9.0) - 4.5;
+    float h = max(0.0, p.y - 2.0);
+    float spot = exp(-bay * bay / (5.0 + 0.09 * h * h)) * (1.0 + 0.02 * h);
+    spot = mix(spot, 0.62, smoothstep(2.0, 6.0, fwidth(x)));
+    float reach = 7.0 + 0.45 * top;
+    return albedo * vec3(1.9, 1.22, 0.6) * (0.16 + spot) / (1.0 + h * h / (reach * reach)) * (1.0 - smoothstep(0.1, 0.7, n.y));
+  }
+`
+
+// The monuments. French law has heritage lighting out by one in the morning (arrêté of 27 December 2018, article 2),
+// so they go dark then; no monument's own earlier hour is assumed.
+export const HERITAGE_OFF = 1
+export const PARIS_GLOW = /* glsl */ `
+  if (uNight > 0.004 && vLandmark > 1) {
+    float open = uHour < 12.0 ? 1.0 - smoothstep(${(HERITAGE_OFF - 0.02).toFixed(2)}, ${HERITAGE_OFF.toFixed(2)}, uHour) : 1.0;
+    if (vLandmark == 2 && pc.y > 48.0) totalEmissiveRadiance *= 0.55;
+    else totalEmissiveRadiance = uNight * paWash(pc, nWorld, fm.albedo, vTop);
+    if ((vLandmark == 6 || vLandmark == 12) && nWorld.y > 0.3) {
+      // Glass over a hall that is lit within: brightest low on the vault, crossed by its iron ribs.
+      float rib = pulse(pc.x / 6.0, fwidth(pc.x / 6.0), 0.8) * pulse(pc.z / 6.0, fwidth(pc.z / 6.0), 0.8);
+      totalEmissiveRadiance = uNight * vec3(0.115, 0.085, 0.05) * (0.25 + 0.75 * rib) * mix(1.0, 0.35, smoothstep(20.0, 44.0, pc.y));
+    }
+    totalEmissiveRadiance *= open;
+  }`
+
+// The tower's own lamps. Projectors stand on each floor inside the lattice and shine up through it: a member shows the
+// side it turns to the nearest leg's axis (or the shaft's), and its underside, brightest above each floor and fading to
+// the next. The rest is light passed on from member to member.
+const TOWER_LAMPS = /* glsl */ `
+  // The city's own light from below, all that is left on the iron once the lamps are out.
+  vec3 lamp = diffuseColor.rgb * vec3(0.13, 0.1, 0.075) * (0.75 - 0.45 * nyN.y + 0.3 * nyN.x) * (0.3 + 0.7 * exp(-nyP.y / 110.0));
+  if (uPower > 0.5) {
+    vec2 from = nyP.xz - TOWER_AT[0].xz;
+    vec2 q = vec2(dot(from, vec2(0.7405, 0.6721)), dot(from, vec2(-0.6721, 0.7405)));
+    vec2 nq = vec2(dot(nyN.xz, vec2(0.7405, 0.6721)), dot(nyN.xz, vec2(-0.6721, 0.7405)));
+    float y = nyP.y;
+    float leg = y < 57.6 ? mix(48.8, 28.5, pow(clamp((y - 4.0) / 53.6, 0.0, 1.0), 0.86)) : mix(28.5, 14.1, clamp((y - 57.6) / 58.1, 0.0, 1.0));
+    vec2 to = (y < 117.0 ? sign(q) * leg : vec2(0.0)) - q;
+    float inner = dot(nq, to) / (length(to) + 0.7);
+    float under = max(0.0, -nyN.y);
+    float fill = 0.0;
+    float beam = 0.0;
+    const vec2 FLOORS[6] = vec2[6](vec2(2.0, 34.0), vec2(57.0, 30.0), vec2(116.0, 26.0), vec2(160.0, 24.0), vec2(204.0, 24.0), vec2(244.0, 22.0));
+    for (int i = 0; i < 6; i++) {
+      float up = y - FLOORS[i].x;
+      float near = up / FLOORS[i].y;
+      beam += smoothstep(-2.0, 5.0, up) / (1.0 + near * near);
+      fill += exp(-abs(up) / 40.0);
+    }
+    // Nothing shines down on a deck's roof: what reaches it has scattered off the iron above.
+    float stray = 1.0 - 0.85 * smoothstep(0.2, 0.9, nyN.y);
+    float incident = beam * (0.04 * stray + 1.25 * max(0.0, inner) + 0.6 * under) + 0.04 * stray * fill;
+    lamp += diffuseColor.rgb * vec3(17.0, 8.6, 2.3) * incident;
+    if (vLamp.x > 3.0) lamp = vLamp;
+    if (fract(uHour) < 0.08333 && uHour < 23.1) {
+      float flicker = fract(52.982 * fract(dot(floor(gl_FragCoord.xy * 0.56), vec2(0.067, 0.00583)) + floor(uTime * 9.0) * 0.125));
+      lamp += vec3(7.0) * step(0.987, flicker);
+    }
+  }
+  totalEmissiveRadiance = uNight * lamp;`
+
+// The bridges' arches: lamps at the foot of each pier, so the springing is bright and the crown dim.
+const STONE_LAMPS = /* glsl */ `
+  vec3 lamp = vLamp;
+  if (vLamp.x > 0.0 && vLamp.x < 0.5) {
+    float h = max(0.0, nyP.y - 1.0) / 4.2;
+    lamp = diffuseColor.rgb * vec3(1.7, 0.96, 0.4) * (0.3 + 0.7 * max(0.0, 0.5 - 0.5 * nyN.y)) / (1.0 + h * h);
+  }
+  totalEmissiveRadiance = uNight * lamp;`
+export const PARIS_DETAIL = (tower) => (tower ? TOWER_LAMPS : STONE_LAMPS)
 
 // New York's palette, its values exactly as the ground shader had them inline before Paris.
 export const NEW_YORK_GROUND = /* glsl */ `

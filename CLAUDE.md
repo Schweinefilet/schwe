@@ -58,7 +58,7 @@ Dev-only query parameters (none work in a build):
     ?wx=rain|snow|fog|overcast|clear   stand in for the selected city's weather
     ?cam=bearing,elevation,distance,fov[,east,up,north[,near]]   try a view
     ?still                  stop the camera's drift
-    ?view=sun|sky|bounce|vis|shadow|albedo|gloss|emit|lamps   isolate light in New York or London, including London's details and trees
+    ?view=sun|sky|bounce|vis|shadow|albedo|gloss|emit|lamps   isolate light in New York, London or Paris, including the near cities' details and trees
 
 `?lite` and `?lite=0` force the phone or desktop version anywhere. `#london` selects a city. `?real=0`
 keeps the cities plaster in the studio; `?fx=-taa,-ssr` (any of aerial, ibl, pbr, ssr, taa, bloom, wet, shafts, clouds,
@@ -79,8 +79,8 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/tokyo.js        Tokyo classification, windows, shops and bridge lights
     src/city/sydney.js       Sydney classification, windows, quay and street lamps
     src/city/mecca.js        Mecca's windows, valley lamps and roads after dark
-    src/city/real/cityLight.js   New York and London: sky scale, exposure, the two shadow maps, the volume of sky,
-                             bounce and lamp light (docs/new-york/lighting.md and docs/london/lighting.md)
+    src/city/real/cityLight.js   New York, London and Paris (`LIGHTS`): sky scale, exposure, the two shadow maps, the
+                             volume of sky, bounce and lamp light (lighting.md in docs/new-york, london and paris)
     src/city/real/mecca.js   Mecca's facades, rock, roads and marble; precinct.js (the Kaaba, the mosque, the
                              minarets) and abraj.js (Abraj Al Bait and the clock's dial)
     src/city/relief.js       Sydney's and Mecca's height grids, shared by the build, the ground, the trees and the tests
@@ -99,13 +99,13 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/real/           the photoreal cities: RealCity.jsx (the component, its frame, each city's
                              STYLES), look.js (sun, haze, clouds, exposure from the reading), atmosphere.js
                              (Hillaire's sky and air), clouds.js, materials.js (facades, ground, water,
-                             context; CITY_GLSL), paris.js and london.js (each city's facades, roofs, water),
+                             context; CITY_GLSL), paris.js and london.js (each city's facades, roofs, water, night),
                              camera.js (framing), detail.js (height texture, roofs and trees), pipeline.js
     scripts/models/          fetch.py (Overture -> JSON), build.mjs (JSON -> GLB + ground map), cover.*,
                              context.* (parks; the surroundings)
     docs/                    rendering-research.md (techniques, sources, results), reference.md (the
                              photographs; files gitignored), assets.md (licences), shots/; paris/ and london/
-                             the same for Paris and London. See tokyo/ and sydney/rendering-research.md for those
+                             the same for Paris and London, with lighting.md in each. See tokyo/ and sydney/rendering-research.md for those
 
 ## Rules
 

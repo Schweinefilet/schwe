@@ -103,7 +103,7 @@ export const SHOTS_BY_CITY = {
 const extra = {
   'new-york': ['11:56', '21:51', '17:00'],
   london: ['07:35', '16:25', '12:00'],
-  paris: ['07:08', '16:25', '11:50'],
+  paris: ['07:25', '16:25', '11:50'],
 }
 for (const [id, [rise, dusk, day]] of Object.entries(extra)) {
   const add = (name, at, wx) => SHOTS_BY_CITY[id].push({ name, at: `2026-11-22T${at}:00Z`, wx })
