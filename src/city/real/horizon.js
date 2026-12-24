@@ -3,6 +3,7 @@
 // The low deck has a dark base and brighter, eroded edges towards the sun.
 import { CLOUDS_GLSL } from './clouds.js'
 
+// (SKY_*: skySettings in cityLight.js.)
 export const HORIZON = /* glsl */ `
   #ifdef NEAR_CITY
   uniform float uSkyGain;
@@ -10,7 +11,7 @@ export const HORIZON = /* glsl */ `
   uniform vec3 uSkyLight;
   #endif
   uniform float uCoastal;
-  uniform float uOpenSky; // 1: Tokyo, whose tower stands in a tall field of sky
+  uniform float uOpenSky; // 1: the subject stands in a tall field of sky (Tokyo, Sydney)
   uniform vec4 uWeather; // cover, 1 where a low sun stands in the frame (Paris, Tokyo), solar altitude (degrees), fog
   uniform vec3 uTrueSun;
   uniform vec2 uDrift;
@@ -102,8 +103,8 @@ export const HORIZON = /* glsl */ `
     float peak = max(c.r, max(c.g,c.b)) / uIncident;
     // (Tokyo's lens looks at the sun through ten kilometres of air: held lower, the glow keeps its colour and
     // Skytree stands dark against it.)
-    float knee = mix(1.35, 0.5, uOpenSky);
-    float most = mix(2.2, 0.95, uOpenSky);
+    float knee = mix(1.35, SKY_KNEE, uOpenSky);
+    float most = mix(2.2, SKY_MOST, uOpenSky);
     float over = max(0.0, peak-knee);
     // (ACES turns a bright orange to mustard: lean away from it as the glow brightens.)
     c *= mix(vec3(1.0), vec3(1.05,0.93,0.98), uOpenSky*min(1.0,over)*clamp(1.5-1.6*c.b/max(c.r,1e-6),0.0,1.0));
@@ -128,24 +129,25 @@ export const HORIZON = /* glsl */ `
       vec3 low = lowAir.rgb * mix(1.0, lowAir.a, uOpenSky) * uSkyGain;
       vec3 upper = upperAir.rgb * mix(1.0, upperAir.a, uOpenSky) * uSkyGain;
       // Tokyo sees fifteen degrees of sky, not five: the same change from haze to blue, spread over them.
-      float tall = mix(1.0, 2.5, uOpenSky);
+      // (Under a low sun Sydney's, seen past the sun itself, takes longer: SKY_TALLER.)
+      float lowSun = smoothstep(-2.5,0.5,uWeather.z) * (1.0-smoothstep(5.0,13.0,uWeather.z));
+      float tall = mix(1.0, 2.5, uOpenSky) + SKY_TALLER*lowSun*smoothstep(-0.3,0.75,dot(normalize(ray.xz+1e-5),normalize(uTrueSun.xz+1e-5)));
       vec3 dome = mix(low, upper, 0.12 + 0.84*smoothstep(0.0, 0.08*tall, h));
       vec3 diffuse = uSkyLight / 3.141593;
       // At grazing angles aerosols desaturate the whole low-resolution
       // cube. Resolve the blue molecular component above the horizon,
       // retaining the computed brightness and forward-scattered glow.
-      float lowSun = smoothstep(-2.5,0.5,uWeather.z) * (1.0-smoothstep(5.0,13.0,uWeather.z));
       vec3 rayleigh = vec3(0.005802,0.013558,0.0331);
       float blue = smoothstep(0.0,mix(0.104,0.075,lowSun)*mix(1.0+uWeather.y,tall,uOpenSky),h) * (1.0-storm) * smoothstep(-6.0,0.0,uWeather.z);
       blue *= 1.0 - smoothstep(0.4,0.94,dot(ray,uTrueSun));
       vec3 azure = diffuse*rayleigh/0.0145;
       // (As bright as the computed sky is in that direction, and the hue the winter photographs have.)
-      if (uOpenSky > 0.5) azure = dot(upper,vec3(0.2126,0.7152,0.0722)) * vec3(0.40,1.03,2.2);
+      if (uOpenSky > 0.5) azure = dot(upper,vec3(0.2126,0.7152,0.0722)) * SKY_AZURE;
       // With the sun well up, the winter photographs' sky pales to the white of a sunlit wall at the horizon and
       // is a clean azure above it. The coarse cube holds neither.
       float high = uOpenSky * (1.0-storm) * smoothstep(9.0,24.0,uWeather.z);
-      dome *= mix(vec3(1.0), vec3(1.36,1.62,1.68), high*exp(-h*6.0));
-      azure = mix(azure, dot(azure,vec3(0.2126,0.7152,0.0722))*1.5*vec3(0.20,1.10,2.36), high);
+      dome *= mix(vec3(1.0), SKY_PALE, high*exp(-h*6.0));
+      azure = mix(azure, dot(azure,vec3(0.2126,0.7152,0.0722))*SKY_AZURE_GAIN*SKY_AZURE_HIGH, high);
       dome = mix(dome, azure, mix(mix(0.6,0.74,lowSun),0.82,uOpenSky)*blue);
       // The long path brightens the limb within a few degrees of the ground,
       // narrower than a texel of the cube. Under a low sun that path is lit
@@ -169,6 +171,8 @@ export const HORIZON = /* glsl */ `
         lit = max(lit, dome*mix(1.0,1.12,bright));
         vec3 luma = vec3(0.2126,0.7152,0.0722);
         lit *= mix(1.0, max(1.0, 1.3*dot(dome,luma)/max(1e-6,dot(lit,luma))), high);
+        // (Once the sun has left them, thin clouds are no brighter than the dusk they stand in.)
+        lit = mix(lit, min(lit, dome*1.05), SKY_SPENT*(1.0-smoothstep(-1.0,5.0,uWeather.z)));
         vec3 deck = dome * mix(0.84,1.13,shape.y*0.6+0.4*(1.0-shape.z));
         lit = mix(lit, deck, storm);
         dome = mix(dome, lit, shape.w*smoothstep(0.0,0.11,h)*(1.0-uWeather.w));
@@ -188,13 +192,13 @@ export const HORIZON = /* glsl */ `
       }
       // Dusk away from the sun: the band over the horizon stays the brightest, and blue rather than violet.
       float dusk = uOpenSky * (1.0-storm) * smoothstep(-8.0,-4.0,uWeather.z) * (1.0-smoothstep(-3.0,0.5,uWeather.z));
-      dome *= mix(vec3(1.0), vec3(0.95,1.16,1.10)*(1.0+0.55*exp(-h*11.0)), dusk);
+      dome *= mix(vec3(1.0), SKY_DUSK*(1.0+0.55*exp(-h*11.0)), dusk);
       float dark = uOpenSky * (1.0-smoothstep(-8.5,-3.5,uWeather.z));
       if (dark > 0.0) {
         // The city's own light on its air, five times the zenith's near the ground (Garstang, "Model for artificial
         // night-sky illumination", 1986): blue-grey in clear air, and amber-grey on the underside of a cloud deck.
-        vec3 clear = mix(vec3(0.0045,0.0075,0.015), vec3(0.040,0.043,0.056), exp(-h*13.0));
-        vec3 under = mix(vec3(0.036,0.031,0.028), vec3(0.098,0.077,0.062), exp(-h*6.0)) * (0.62+0.76*(storm > 0.0 ? shape.y : 0.5));
+        vec3 clear = mix(SKY_ZENITH, SKY_GLOW, exp(-h*13.0));
+        vec3 under = mix(SKY_DECK, SKY_GLOW_DECK, exp(-h*6.0)) * (0.62+0.76*(storm > 0.0 ? shape.y : 0.5));
         dome += dark * mix(clear, under, storm) * uIncident;
       }
       float disc = 1.0-smoothstep(0.0043,0.0052,length(ray-uTrueSun));
@@ -206,7 +210,7 @@ export const HORIZON = /* glsl */ `
         dome += vec3(3.0,1.9,0.62) * (0.8*exp(-away/0.011) + 0.3*exp(-away/0.06)) * (1.0-storm) * (1.0-uWeather.w) * smoothstep(-0.8,0.6,uWeather.z) * uIncident;
       }
       float veil = mix(smoothstep(4200.0,11200.0,range), smoothstep(1900.0,8700.0,range), storm);
-      return mix(c, dome, mix(veil, smoothstep(1300.0,3600.0,range), uWeather.w));
+      return mix(c, dome, mix(veil, smoothstep(SKY_FOG.x,SKY_FOG.y,range), uWeather.w));
     }
     #endif
     float facing = max(0.0, dot(ray,uTrueSun));

@@ -14,7 +14,7 @@ const light = LIGHTS.paris
 const at = (time) => realLookFor(city, new Date('2026-' + time + ':00Z'), null)
 
 test('Paris is lit as a near city, from settings of its own', () => {
-  assert.ok(isNear('paris') && isNear('london') && isNear('tokyo') && !isNear('new-york') && !isNear('sydney'))
+  assert.ok(isNear('paris') && isNear('london') && isNear('tokyo') && !isNear('new-york'))
   for (const key of ['centre', 'near', 'lamps', 'meter', 'haze', 'film', 'tower']) assert.ok(light[key], key)
   assert.equal(LIGHTS.london.tower, undefined)
 })

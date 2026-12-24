@@ -48,7 +48,15 @@ export const SYDNEY_PLINTH = /* glsl */ `
     vec2 cell = floor(q/30.);
     vec2 off = fract(q/30.)-0.35-0.3*vec2(hash21(cell+3.7),hash21(cell+9.2));
     float pool = exp(-dot(off,off)*30.);
+    #ifdef PHOTO_GROUND
+      vec3 quay = kitQuayLamps(q,vec3(0.3,0.175,0.08))*smoothstep(0.34,0.72,hash21(floor(q/18.)));
+      // Near the lens the lamps' light is thrown on whatever stands by them (pool, real/sydney.js): only the bulbs are drawn.
+      vec2 d = abs(q-vec2(-152.,78.));
+      float mapped = 1.-smoothstep(1280.,1370.,max(d.x,d.y));
+      return (kitStreets(q,open,quayStreet(q))*0.8+quay)*mix(1.,0.45,mapped) + road*quayStreet(q)*(0.012+0.2*pool)*(1.-mapped);
+    #else
     return kitStreets(q,open,quayStreet(q))*0.8 + road*quayStreet(q)*(0.012+0.2*pool)
       + kitQuayLamps(q,vec3(0.3,0.175,0.08))*smoothstep(0.34,0.72,hash21(floor(q/18.)));
+    #endif
   }
 `

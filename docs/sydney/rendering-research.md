@@ -1,6 +1,6 @@
 # Sydney from Farm Cove
 
-16 December 2026 · [Photographs, credits and architecture](reference.md) · [Local gallery](../../review/sydney/index.html) · [Data licences](../assets.md)
+16 December 2026, light redone 24 December · [Light](lighting.md) · [Photographs, credits and architecture](reference.md) · [Local gallery](../../review/sydney/index.html) · [Data licences](../assets.md)
 
 ![The harbour at midday](shots/noon.jpg)
 
@@ -80,17 +80,17 @@ The studio uses the same shapes in plaster. [By day](shots/noon-studio.jpg) · [
 
 ## The harbour
 
-The [water](../../src/city/real/sydney.js) keeps the shared waves and adds what the photographs show. Wind lanes hundreds of metres long decide how ruffled each stretch is. Three scales of chop ride on them, and each leaves the picture as it falls below a pixel. The body of the water is green near the walls and blue-green in the channel. Facets that lean towards the lens show that colour and the rest show the sky. The shore is drawn at the mapped line, one pixel wide, with a wet foot and a pale coping.
+The [water](../../src/city/real/sydney.js) keeps the shared waves and adds what the photographs show. Wind lanes hundreds of metres long decide how ruffled each stretch is. Three scales of chop ride on them, and each leaves the picture as it falls below a pixel. The body of the water is grey-green, a little greener near the walls. How it takes the sky, the sun and the lamps is in [the lighting study](lighting.md). The shore is drawn at the mapped line, one pixel wide, with a wet foot and a pale coping.
 
-Reflections are traced on the screen at full quality and fall back to the sky's environment on a phone. After dark the near lamps leave broken columns, and the dark stretch of the gardens leaves none.
+Reflections are traced on the screen, at half resolution on a phone. After dark each lamp near the water leaves one column, and the dark stretch of the gardens leaves none.
 
 Six vessels move: a big Manly ferry, an inner-harbour ferry, a water taxi and three yachts. Each [path](../../src/city/real/fleet.js) is tested against the shipped water mask for forty minutes of its run. Wakes are drawn in the water shader from each vessel's speed. Fifty-two cars keep left on the bridge. None of this casts into the shadow map, which still draws only when the sun moves. With reduced motion everything holds still.
 
 ## Light
 
-- The air is clear and a little blue, and the sky takes the open-sky branch made for Tokyo.
-- Sun shafts used to skip rays that look up from below the haze layer. From this low camera that cut a hard line across the towers at sunset. The fix is gated to Sydney, so the other cities' pixels do not change.
-- At night the shells are washed from the east and west and stay a soft grey-white with warm mouths, as in photograph 13-1. The pylons are amber at the foot and again over the road, fading as they rise. The steel takes only what the deck lamps give it. No projection, colour show or event lighting is imitated.
+The light was rebuilt on 24 December 2026. Causes, choices, measurements and limits are in [lighting.md](lighting.md). The pictures linked on this page are from before that.
+
+- No projection, colour show or event lighting is imitated on the shells.
 - The noon sun is 75° up in December and 33° in June. [Winter](shots/winter.jpg).
 
 [Sunrise](shots/sunrise.jpg) · [Golden hour](shots/golden.jpg) · [Blue hour](shots/twilight.jpg) · [Night](shots/night.jpg) · [Overcast](shots/overcast.jpg) · [Rain](shots/rain.jpg) · [Night rain](shots/night-rain.jpg) · [Fog](shots/fog.jpg) · [Noon on a phone](shots/noon-phone.jpg) · [Night on a phone](shots/night-phone.jpg)
@@ -104,7 +104,6 @@ Six vessels move: a big Manly ferry, an inner-harbour ferry, a water taxi and th
 - 28% of the detailed solids, and more of the suburbs, stand at a median.
 - The vessels are illustrative. There are no live positions and no timetable.
 - Hangers are about a pixel wide at 1080p and can look beaded in a still.
-- The phone version has no traced reflections.
 - Snow never really comes here. The renderer answers the code if the forecast ever sends it.
 
 ## Checks and timing
@@ -113,7 +112,7 @@ The Node tests decode the shipped model; look for leftover copies of either land
 
 **The other four cities.** 28 views of New York, London, Paris and Tokyo (noon, night and rain, phone, plaster) were captured from the build before Sydney and from this one. With the interface masked, every photographic view matches pixel for pixel. A few views settle into one of two states depending on frame timing, and the old build does the same against itself. In the plaster, New York at night differs in 50 to 75 pixels, which are windows and signs caught at another moment.
 
-Measured on an Apple M5 on battery, in headed Chrome at 1920 × 1080 with each frame forced to finish on the GPU. The phone row draws at 1686 × 948.
+This is the build of 16 December. The present timings are in [lighting.md](lighting.md). Measured on an Apple M5 on battery, in headed Chrome at 1920 × 1080 with each frame forced to finish on the GPU. The phone row draws at 1686 × 948.
 
 | View | Median | 90th percentile |
 | --- | ---: | ---: |

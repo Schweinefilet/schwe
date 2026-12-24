@@ -57,7 +57,11 @@ export const SHOTS_BY_CITY = {
     ['fog','05:35','fog'], ['summer','09:24','clear','06-21'], ['summer-golden','15:28','clear','06-21'],
   ].map(([name,time,wx='clear',day='12-17'])=>({name,at:`2026-${day}T${time}:00Z`,wx})),
   sydney: [
-    { name: 'sunrise', at: '2026-12-15T18:47:00Z', wx: 'clear' },
+    // (Just clear of the hills: at 18:47 the sun is still behind them and nothing in the picture is lit by it.)
+    { name: 'sunrise', at: '2026-12-15T18:55:00Z', wx: 'clear' },
+    { name: 'winter-sunset', at: '2026-06-21T06:40:00Z', wx: 'clear' },
+    { name: 'equinox', at: '2026-03-20T07:45:00Z', wx: 'clear' },
+    { name: 'late-night', at: '2026-12-15T16:00:00Z', wx: 'clear' },
     { name: 'noon', at: '2026-12-16T01:00:00Z', wx: 'clear' },
     { name: 'golden', at: '2026-12-16T08:36:00Z', wx: 'clear' },
     { name: 'twilight', at: '2026-12-16T09:21:00Z', wx: 'clear' },
@@ -192,7 +196,7 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   for (const shot of SHOTS_BY_CITY[CITY]) {
-    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'june', 'twilight', 'late-night', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
+    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'june', 'twilight', 'late-night', 'winter-sunset', 'equinox', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
     const page = await ctx.newPage()
     const errors = []

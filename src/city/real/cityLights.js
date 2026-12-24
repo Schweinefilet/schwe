@@ -320,8 +320,8 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
 // on what is near the ground. Alpha: the lamps on the expressway's deck, 18 m up, which are all one amber. Each is a
 // downward source over a level floor. Square roots are stored, so eight bits reach the faint end of a pool.
 export const POOL_FULL = 3
-export function lampPools({ at, light }, group, lite) {
-  const { x: x0, z: z0, span, size, liteSize } = LIGHTS.tokyo.lamps
+export function lampPools({ at, light }, group, lite, settings = LIGHTS.tokyo.lamps) {
+  const { x: x0, z: z0, span, size, liteSize } = settings
   const n = lite ? liteSize : size
   const cell = span / n
   const sum = new Float32Array(n * n * 4)

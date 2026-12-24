@@ -234,7 +234,11 @@ const AP_FRAG = /* glsl */ `
     #endif
     if (uWeather.x >= 0.0) {
       vec3 ray = mat3(uViewInv)*normalize(P);
+      #ifdef NEAR_CITY
+      if (dist>SKY_NEAREST) c = skylineAir(c,ray,dist);
+      #else
       if (dist>1450.0) c = skylineAir(c,ray,dist);
+      #endif
       c += beamLight(ray,dist);
       #ifdef NEAR_CITY
       c += haloLight(ray,dist);
@@ -453,7 +457,7 @@ const HALTON = (i, b) => {
 }
 
 export class Pipeline {
-  constructor(renderer, atmosphere, { near = false, taa = true, bloom = true, ssr = true, smallReflection = false, shaftSteps = 8 } = {}) {
+  constructor(renderer, atmosphere, { near = false, taa = true, bloom = true, ssr = true, smallReflection = false, shaftSteps = 8, sky = '' } = {}) {
     this.renderer = renderer
     this.atmosphere = atmosphere
     this.ssr = ssr
@@ -467,7 +471,7 @@ export class Pipeline {
     this.quadScene.add(this.quad)
     const mat = (frag, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra })
     this.copy = mat(COPY_FRAG, { tColor: { value: null }, tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() } })
-    this.ap = mat(`#define SHAFT_STEPS ${shaftSteps}\n` + (near ? '#define NEAR_CITY\n' + AP_FRAG : AP_FRAG), {
+    this.ap = mat(`#define SHAFT_STEPS ${shaftSteps}\n` + (near ? '#define NEAR_CITY\n' + sky + AP_FRAG : AP_FRAG), {
       tColor: { value: null },
       tDepth: { value: null },
       uInvProj: { value: new THREE.Matrix4() },

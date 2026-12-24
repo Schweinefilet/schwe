@@ -95,6 +95,7 @@ export function harbourLife(group) {
     for (const mesh of meshes) {
       mesh.castShadow = false
       mesh.frustumCulled = false
+      mesh.material.userData.moves = true
     }
     return meshes
   })
@@ -108,6 +109,7 @@ export function harbourLife(group) {
   traffic.build(group)
   const cars = group.children.at(-1)
   cars.castShadow = cars.frustumCulled = false
+  cars.material.userData.moves = true
   cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   const pose = new THREE.Object3D()
   pose.rotation.y = -Math.atan2(261.5, 499)
