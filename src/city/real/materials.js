@@ -879,10 +879,16 @@ const groundApply = (city) => /* glsl */ `
     #endif
     for (int k=1; k<=taps; k++) {
       float d = float(k)*192.0/float(taps);
-      vec2 q = vWorld.xz-uOrigin.xz + fwd*d + wvn.xz*min(260.0,2.2*d);
-      bankLight = max(bankLight, pool(vec3(q.x,0.0,q.y)) * exp(-d/106.0));
+      vec2 q = vWorld.xz-uOrigin.xz + fwd*d + wvn.xz*min(260.0,2.2*d)${LIGHTS[city].columns ? '*0.12' : ''};
+      bankLight = max(bankLight, pool(vec3(q.x,0.0,q.y)) * exp(-d/${LIGHTS[city].columns ? '58.0' : '106.0'}));
     }
-    float crest = vnoise(vec2(dot(vWorld.xz-uOrigin.xz,fwd)/3.7+uTime*0.68, dot(vWorld.xz-uOrigin.xz,vec2(-fwd.y,fwd.x))/9.0));
+    ${LIGHTS[city].columns ? `
+    // Each lamp's reflection is a narrow column toward the lens, broken by the crests across it (photograph 006 of
+    // the tower after hours): only the bright middle of its pool is a mirror image, the rest is lit paving.
+    bankLight *= 1.7*bankLight/(0.3+bankLight);
+    vec2 path = vec2(dot(vWorld.xz-uOrigin.xz,fwd), dot(vWorld.xz-uOrigin.xz,vec2(-fwd.y,fwd.x)));
+    float crest = vnoise(vec2(path.x/4.1+uTime*0.68, path.y/3.1))*(0.45+0.75*vnoise(vec2(path.x/70.0,path.y/2.3+7.0)));` : `
+    float crest = vnoise(vec2(dot(vWorld.xz-uOrigin.xz,fwd)/3.7+uTime*0.68, dot(vWorld.xz-uOrigin.xz,vec2(-fwd.y,fwd.x))/9.0));`}
     totalEmissiveRadiance += water*uNight*bankLight*(0.05+1.42*pow(crest,3.0));
     totalEmissiveRadiance += water * uNight * ring * (0.025 + 0.24*crest*crest);
 
@@ -914,7 +920,7 @@ const groundApply = (city) => /* glsl */ `
     vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
     totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
   }
-  ${city === 'sydney' ? SYDNEY.reflection : city === 'tokyo' ? TOKYO.reflection : city === 'new-york' ? '' : `
+  ${city === 'sydney' ? SYDNEY.reflection : city === 'new-york' || city === 'tokyo' ? '' : `
   // The silhouette of each illuminated span breaks into individual streaks.
   // Use the bridge axis in local space, including when SSR is disabled.
   if (water>0.1 && uNight>0.004) {
@@ -926,6 +932,7 @@ const groundApply = (city) => /* glsl */ `
     float glint = pow(max(0.0,cos(along*0.41)),9.0)*smoothstep(0.2,0.94,grain);
     totalEmissiveRadiance += uNight*water*path*vec3(1.0,0.6,0.24)*(0.017+glint*0.87)${city === 'paris' ? '*0.3*(1.0-uSsr)' : ''};
   }`}
+  ${CITY_GLSL[city].wet ?? ''}
   // After dark beyond the plinth: the street grid's lamps (as New York's, newYork.js) and lit windows on
   // the walls.
   if (onTop < 0.5 && uNight > 0.004) {
@@ -1031,7 +1038,6 @@ const groundSsr = (city) => /* glsl */ `
       radiance += nearMirror.rgb * nearMirror.a * uNight * ${isNear(city) ? '0.57' : city === 'new-york' ? '3.4' : '1.5'};
     }
   }
-  ${city === 'tokyo' ? '// Without the traced banks the river would mirror open sky all the way across.\n  else if (waterF > 0.01) radiance *= mix(1.0, 0.58, waterF);' : ''}
 `
 
 // The spectral cities' ground uses the map's own occlusion (finer than the volume) on the sky's light alone, and the light
@@ -1164,9 +1170,11 @@ export function sharedDetail(m, city, lite) {
   m.onBeforeCompile = (shader) => {
     compile(shader)
     const architecture = !!shader.uniforms.uDay
+    // The lit tower itself, which its own light must not light again.
+    const tower = !!shader.uniforms.uPower || !!m.userData.landmark
     Object.assign(shader.uniforms, realUniforms, plasterUniforms, { uOrigin: { value: new THREE.Vector3(...city.offset) } })
     shader.vertexShader = 'varying vec3 vPiece;\n' + shader.vertexShader.replace('#include <project_vertex>', `
-      vPiece = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+      vPiece = ${m.userData.placed ? 'transformed' : '(instanceMatrix * vec4(transformed, 1.0)).xyz'};
       #include <project_vertex>`)
     shader.fragmentShader = `
       varying vec3 vPiece;
@@ -1204,9 +1212,9 @@ export function sharedDetail(m, city, lite) {
         reflectedLight.indirectDiffuse = nyShade(reflectedLight.indirectDiffuse, BRDF_Lambert(material.diffuseContribution), nyN, nyLit * sunVis) * nySeen + nyBounced;`)
     if (architecture) shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
       #include <aomap_fragment>
-      ${CITY_GLSL[city.id].detail(!!shader.uniforms.uPower)}`)
+      ${CITY_GLSL[city.id].detail(tower)}`)
     relight(shader, city.id)
-    contactShade(shader, city.id, !!shader.uniforms.uPower)
+    contactShade(shader, city.id, tower)
   }
 }
 
@@ -1214,7 +1222,8 @@ export function sharedDetail(m, city, lite) {
 // share of luminance there, so contact shade can never remove more
 // energy than arrived indirectly. Avoid another full-size colour target.
 function contactShade(shader, city, lit = false) {
-  shader.fragmentShader = poolGLSL(LIGHTS[city].lamps) + CITY_GLSL[city].light + shader.fragmentShader
+  // (Tokyo's lamps are mapped in their own colours: its `light` has its own pool.)
+  shader.fragmentShader = (LIGHTS[city].lamps.span ? '' : poolGLSL(LIGHTS[city].lamps)) + CITY_GLSL[city].light + shader.fragmentShader
     .replace('#include <opaque_fragment>', `
     if (uNight>0.004) {
       vec3 spill = pool(nyP) * diffuseColor.rgb * 2.3;

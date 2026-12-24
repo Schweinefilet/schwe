@@ -26,6 +26,24 @@ The [local gallery](../../review/tokyo/index.html#photos) uses unmodified Wikime
 | 226 | [Asakusa in heavy rain](https://commons.wikimedia.org/wiki/File:H%C5%8Dz%C5%8Dmon_gate_in_the_rain,_Sens%C5%8D-ji_temple,_Asakusa,_Tokyo,_Japan_-_September_2015.jpg) | Rickard Törnblad | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 17 September 2015, 13:40:10 |
 | 287 | [Tower lights through rain](https://commons.wikimedia.org/wiki/File:Tokyo_Tower_in_rain_%28by_Zengame%29.jpg) | Zengame from Tokyo, Japan | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 17 September 2017, 18:37 |
 
+### Added for the lighting work
+
+Downloaded on 24 December 2026 for [lighting.md](lighting.md). They are kept at 960 px in `review/tokyo-light/ref/`, on this machine only. No photograph was found of this view in snow, or of the June sun behind Skytree from this side.
+
+| ID | Photograph and subject | Author | Licence | Date |
+| --- | --- | --- | --- | --- |
+| c05 | [Skytree and the Asahi group lit at night](https://commons.wikimedia.org/wiki/File:Tokyo_skytree_-_panoramio.jpg) | Masoud Akbari | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | Taken on 29 March 2013 |
+| c06 | [Skytree unlit, five months before it opened](https://commons.wikimedia.org/wiki/File:%E3%82%B9%E3%82%AB%E3%82%A4%E3%83%84%E3%83%AA%E3%83%BC_-_panoramio_%286%29.jpg) | 福原邦展 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0) | Taken on 24 December 2011 |
+| c08 | [Clear winter noon from Asakusa: azure, white steel, blue shade](https://commons.wikimedia.org/wiki/File:Asakusa_Culture_Tourist_Information_Center_%2853081088081%29.jpg) | Dick Thomas Johnson from Tokyo, Japan | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 2023-01-01 11:40 |
+| c11 | [Skytree and the gold tower under cloud](https://commons.wikimedia.org/wiki/File:Tokyo_Skytree_20241019.jpg) | Supanut Arun | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | 2024-10-19 15:00:30 |
+| c17 | [Low western sun on Skytree and the Asahi group](https://commons.wikimedia.org/wiki/File:Viewpoint_@_Asakusa_Culture_Tourist_Information_Center_%2814230890944%29.jpg) | Guilhem Vellut from Annecy, France | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 2014-05-17 15:57 |
+| d02 | [Dawn, Skytree in silhouette beside the sun](https://commons.wikimedia.org/wiki/File:Dawn_over_Tokyo,_Japan_-_Flickr_-_pom%27..jpg) | Pom' from France, European Union | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | Taken on 1 November 2024, 06:09 |
+| d03 | [Skytree against a bright sky](https://commons.wikimedia.org/wiki/File:Tokyo_Skytree.jpg) | ShaiHuludKitty | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 2019-04-10 |
+| d05 | [Snow on the Kitajikken’s banks, blue tower-block glass](https://commons.wikimedia.org/wiki/File:%E3%83%80%E3%82%A4%E3%83%A4%E3%83%A2%E3%83%B3%E3%83%89%E3%82%B9%E3%82%AB%E3%82%A4%E3%83%84%E3%83%AA%E3%83%BC.JPG) | Tamaru | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | 2013-02-07 10:53:30 |
+| d14 | [Dusk over the Sumida from Skytree](https://commons.wikimedia.org/wiki/File:Tokyo_Skytree_Sunset_View.jpg) | Pinterpandai.com | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 2016-10-18 17:19:15 |
+| d17 | [Skytree’s long shadow on the city](https://commons.wikimedia.org/wiki/File:Tokyo_Skytree_shadow,_to_east.jpg) | Rwendland | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 2016-08-31 07:35:44 |
+| d21 | [Skytree’s light in low cloud and rain](https://commons.wikimedia.org/wiki/File:TOKYO_SKY_TREE_in_the_rainy_night._%E9%9B%A8%E3%81%AE%E3%82%B9%E3%82%AB%E3%82%A4%E3%83%84%E3%83%AA%E3%83%BC%EF%BC%88%E5%A4%9C%E6%99%AF%EF%BC%89_%2810268933906%29.jpg) | T.Kiya from Japan | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) | Taken on 5 October 2013 22:03 |
+
 ## Reading the site
 
 - [OpenStreetMap at the two bridges](https://www.openstreetmap.org/#map=16/35.7100/139.8030) and the 2026-10-21.0 [Overture release](https://overturemaps-us-west-2.s3.amazonaws.com/?list-type=2&prefix=release/2026-10-21.0/&delimiter=/) establish the positions. The river bends north-east between the blue through arch and the Tobu rail crossing. The two banks are asymmetric. A high road follows the eastern bank, passing in front of the amber glass. The elevated reverse views show dark narrow slots between many small pale roofs and a few tall slabs. In views 80 and 98 the next district is already much softer than the foreground.

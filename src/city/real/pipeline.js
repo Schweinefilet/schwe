@@ -162,6 +162,9 @@ const AP_FRAG = /* glsl */ `
       if (uWeather.x >= 0.0) {
         vec3 ray = mat3(uViewInv)*normalize(P);
         c = skylineAir(c,ray,120000.0) + beamLight(ray,120000.0);
+        #ifdef NEAR_CITY
+        c += haloLight(ray,120000.0);
+        #endif
       }
       gl_FragColor = vec4(c,1.0); return;
     }
@@ -233,6 +236,9 @@ const AP_FRAG = /* glsl */ `
       vec3 ray = mat3(uViewInv)*normalize(P);
       if (dist>1450.0) c = skylineAir(c,ray,dist);
       c += beamLight(ray,dist);
+      #ifdef NEAR_CITY
+      c += haloLight(ray,dist);
+      #endif
     }
     gl_FragColor = vec4(c, 1.0);
   }
@@ -472,6 +478,8 @@ export class Pipeline {
       tDome: { value: null },
       uSkyLight: { value: new THREE.Vector3() },
       uOpenSky: { value: 0 },
+      uHaloAt: { value: new THREE.Vector4() },
+      uHalo: { value: new THREE.Vector3() },
       uCoastal: { value: 0 },
       uWeather: { value: new THREE.Vector4() },
       uBeacon: { value: new THREE.Vector4() },
@@ -613,8 +621,12 @@ export class Pipeline {
       ap.uSkyGain.value = look.skyGain
       ap.tDome.value = look.skyGain ? look.sky : null
       ap.uOpenSky.value = look.openSky ? 1 : 0
+      if (look.halo) {
+        ap.uHalo.value.copy(look.halo.light)
+        ap.uHaloAt.value.fromArray(look.halo.at)
+      }
       ap.uCoastal.value = look.coastal ? 1 : 0
-      ap.uWeather.value.set(look.clouds ? l.cover : 0, Number(look.paris), l.alt, l.fog)
+      ap.uWeather.value.set(look.clouds ? l.cover : 0, look.glare ?? 0, l.alt, l.fog)
       ap.uTrueSun.value.fromArray(l.sunTrue)
       ap.uIncident.value = 1 / look.exposure
       ap.uDrift.value.fromArray(l.cloudShift).multiplyScalar(0.22)

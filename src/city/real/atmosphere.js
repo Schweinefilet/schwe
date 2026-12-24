@@ -309,6 +309,7 @@ const SKY_FRAG = /* glsl */ `
     vec3 T;
     vec3 L = TO_RGB(integrate(o, d, tMax, uSunDir, n, T)) * uSunE;
     L += T * uGround * ground;
+    vec3 bare = L;
     // Clouds: their underside where the ray reaches their height, fading into the haze toward the horizon.
     if (d.y > 0.0 && uCloudTh < 1.5) {
       float t = (uCloudH - uViewH) / d.y;
@@ -319,8 +320,11 @@ const SKY_FRAG = /* glsl */ `
       L = mix(L, Lc + Tc * uCloudLit * mix(1.0, 3.0 * (1.0 + 2.0 * d.y) / 7.0, uCie), a);
     }
     // The city's glow on the air and the clouds after dark: strongest low down and under cloud.
-    L += uNightGlow * (ground > 0.5 ? 0.3 : mix(1.0, 0.35, smoothstep(0.0, 0.5, d.y)));
-    gl_FragColor = vec4(L, 1.0);
+    vec3 glow = uNightGlow * (ground > 0.5 ? 0.3 : mix(1.0, 0.35, smoothstep(0.0, 0.5, d.y)));
+    L += glow;
+    // Alpha: how bright the sky is there without its clouds, against with them, for a sky that draws its own (horizon.js).
+    const vec3 weight = vec3(0.2126, 0.7152, 0.0722);
+    gl_FragColor = vec4(L, dot(bare + glow, weight) / max(1e-7, dot(L, weight)));
   }
 `
 

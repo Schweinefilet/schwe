@@ -29,7 +29,8 @@ photoreal cities render through their own passes (src/city/real/pipeline.js), no
     node scripts/shots.mjs [--city paris|london|tokyo|sydney] [--url ...]   noon, golden hour, night, rain (and, for
                                               Paris and London, overcast) screenshots -> docs/shots/,
                                               docs/paris/shots/, docs/london/shots/, docs/tokyo/shots/,
-                                              docs/sydney/shots/
+                                              docs/sydney/shots/ (Tokyo also takes
+                                              --only june, late-night, iki or miyabi)
     xvfb-run -a node scripts/bench.mjs [--city paris|london|tokyo|sydney]   frame time at 1920 x 1080 in a headed Chrome
     node scripts/smoke.mjs http://localhost:5173/    browser checks, including GPU resource counts in dev
     sh scripts/review.sh http://localhost:4173/ review/cinema/after    comparison captures (docs/cinema.md)
@@ -58,7 +59,7 @@ Dev-only query parameters (none work in a build):
     ?wx=rain|snow|fog|overcast|clear   stand in for the selected city's weather
     ?cam=bearing,elevation,distance,fov[,east,up,north[,near]]   try a view
     ?still                  stop the camera's drift
-    ?view=sun|sky|bounce|vis|shadow|albedo|gloss|emit|lamps   isolate light in New York, London or Paris, including the near cities' details and trees
+    ?view=sun|sky|bounce|vis|shadow|albedo|gloss|emit|lamps   isolate light in New York, London, Paris or Tokyo, including the near cities' details and trees
 
 `?lite` and `?lite=0` force the phone or desktop version anywhere. `#london` selects a city. `?real=0`
 keeps the cities plaster in the studio; `?fx=-taa,-ssr` (any of aerial, ibl, pbr, ssr, taa, bloom, wet, shafts, clouds,
@@ -79,8 +80,9 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/tokyo.js        Tokyo classification, windows, shops and bridge lights
     src/city/sydney.js       Sydney classification, windows, quay and street lamps
     src/city/mecca.js        Mecca's windows, valley lamps and roads after dark
-    src/city/real/cityLight.js   New York, London and Paris (`LIGHTS`): sky scale, exposure, the two shadow maps, the
-                             volume of sky, bounce and lamp light (lighting.md in docs/new-york, london and paris)
+    src/city/real/cityLight.js   New York, London, Paris and Tokyo (`LIGHTS`): sky scale, exposure, the two shadow maps, the
+                             volume of sky, bounce and lamp light (lighting.md in docs/new-york, london, paris and
+                             tokyo)
     src/city/real/mecca.js   Mecca's facades, rock, roads and marble; precinct.js (the Kaaba, the mosque, the
                              minarets) and abraj.js (Abraj Al Bait and the clock's dial)
     src/city/relief.js       Sydney's and Mecca's height grids, shared by the build, the ground, the trees and the tests
@@ -88,7 +90,8 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
                              shader), harbourBridge.js, terrain.js, fleet.js (where the vessels go) and
                              harbour.js (their hulls, and the bridge's cars)
     src/city/real/tokyo.js   Sumida surfaces and reflections, with geometry in skytree.js and sumida.js
-    src/city/real/cityLights.js   Tokyo's street lamps, far lights and moving traffic on the mapped streets
+    src/city/real/cityLights.js   Tokyo's street lamps and the pools of light under them, far lights and moving traffic on
+                             the mapped streets
     src/city/nightKit.js     Shared windows, floodlights, street lamps, traffic
     src/city/solids.js       per-building facts worked out at load, the draw split, red obstruction lights
     src/city/Precip.jsx      rain and snow over a plinth or near the photographic lens
@@ -105,7 +108,8 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
                              context.* (parks; the surroundings)
     docs/                    rendering-research.md (techniques, sources, results), reference.md (the
                              photographs; files gitignored), assets.md (licences), shots/; paris/ and london/
-                             the same for Paris and London, with lighting.md in each. See tokyo/ and sydney/rendering-research.md for those
+                             the same for Paris and London, with lighting.md in each. tokyo/ has rendering-research.md, lighting.md and
+                             reference.md; see sydney/rendering-research.md for Sydney
 
 ## Rules
 

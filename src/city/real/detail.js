@@ -280,7 +280,10 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
   if (city.id === 'tokyo') {
     const kit = workshop({ tokyo: true, landmark: true })
     skytree(kit)
+    const from = group.children.length
     kit.build(group)
+    // The far shadow map draws it too: at dawn its shadow crosses the river and the city behind the lens.
+    tall.push(...group.children.slice(from))
     const bank = workshop({ tokyo: true })
     for (const { x,y,z,width,height,angle } of fittings) {
       if (x < -1500 || x > 400 || z < -490 || z > 850 || (lite && width <= 5)) continue

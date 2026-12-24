@@ -11,11 +11,29 @@ export const HORIZON = /* glsl */ `
   #endif
   uniform float uCoastal;
   uniform float uOpenSky; // 1: Tokyo, whose tower stands in a tall field of sky
-  uniform vec4 uWeather; // cover, Paris, solar altitude (degrees), fog
+  uniform vec4 uWeather; // cover, 1 where a low sun stands in the frame (Paris, Tokyo), solar altitude (degrees), fog
   uniform vec3 uTrueSun;
   uniform vec2 uDrift;
   uniform float uIncident;
   uniform vec4 uBeacon; // east and south, azimuth, power
+  #ifdef NEAR_CITY
+  uniform vec4 uHaloAt; // the lit tower: east, south, height; w how thick the air is with drops
+  uniform vec3 uHalo;
+  // The lit tower seen in the drops between: light scattered once out of a line source falls off as one over the distance
+  // of the sight line from it. Nothing in front of the tower's own distance shows it.
+  vec3 haloLight(vec3 ray, float depth) {
+    if (uHaloAt.w <= 0.0) return vec3(0.0);
+    vec3 eye = uViewInv[3].xyz;
+    float flat2 = max(1e-4,dot(ray.xz,ray.xz));
+    float t = min(dot(uHaloAt.xy-eye.xz,ray.xz)/flat2, depth);
+    if (t <= 0.0) return vec3(0.0);
+    vec3 p = eye+ray*t;
+    float away = length(vec2(distance(p.xz,uHaloAt.xy), max(0.0,p.y-uHaloAt.z)));
+    // Brightest by the projectors: the foot and the two decks.
+    float lit = 0.45+0.9*exp(-p.y/90.0)+0.8*exp(-pow((p.y-370.0)/55.0,2.0))+0.7*exp(-pow((p.y-470.0)/40.0,2.0));
+    return uHalo*uHaloAt.w*lit*(26.0/(away+26.0))*exp(-away/230.0)*uIncident;
+  }
+  #endif
   // Closest approach of a sight line to the beacon axis. Two opposed
   // cones, widening through the mist and occluded at the scene depth.
   vec3 beamLight(vec3 ray, float depth) {
@@ -44,8 +62,9 @@ export const HORIZON = /* glsl */ `
   }
 
   // Tokyo's clouds lie on a plane overhead, so they foreshorten toward the horizon: streaks of cirrus in a
-  // clear sky, merging into a rolling deck as the cover rises. Returns the cloud's colour and its opacity.
-  vec4 openClouds(vec3 ray, float cover, float storm, float day, float dark, float sunset) {
+  // clear sky, merging into a rolling deck as the cover rises. Their shape: the body, the relief toward the sun, the
+  // layer's own thickness, and the opacity.
+  vec4 openShape(vec3 ray, float cover, float storm) {
     vec2 p = ray.xz / (ray.y + 0.11) * 0.52 + uDrift * 1.4 + 4.0;
     vec2 warp = vec2(strata(p * 0.8), strata(p * 0.8 + 9.3)) - 0.5;
     float billow = strata(p * 1.35 + 1.1 * warp);
@@ -56,6 +75,12 @@ export const HORIZON = /* glsl */ `
     float body = smoothstep(from, from + mix(0.33, 0.28, cover), layer);
     vec2 sunward = normalize(uTrueSun.xz + 1e-5) * 0.17;
     float relief = clamp(0.5 + (billow - strata(p * 1.35 + 1.1 * warp + sunward)) * mix(1.7, 1.15, storm), 0.0, 1.0);
+    return vec4(body, relief, layer, body * smoothstep(0.0, 0.065, cover) * mix(0.72, 1.0, smoothstep(0.1, 0.7, cover)));
+  }
+  // The cloud's colour and its opacity.
+  vec4 openClouds(vec3 ray, float cover, float storm, float day, float dark, float sunset) {
+    vec4 shape = openShape(ray, cover, storm);
+    float body = shape.x, relief = shape.y, layer = shape.z;
     vec3 lit = mix(vec3(0.9, 0.96, 1.08), vec3(1.46, 1.42, 1.36), relief * 0.65 + 0.35 * (1.0 - body));
     // Low sun: the undersides toward it burn, the far side of the sky turns rose.
     float near = 0.5 + 0.5 * dot(normalize(ray.xz + 1e-5), normalize(uTrueSun.xz + 1e-5));
@@ -67,8 +92,7 @@ export const HORIZON = /* glsl */ `
     float low = exp(-max(ray.y, 0.0) * 6.5);
     vec3 urban = mix(vec3(0.026, 0.034, 0.06), vec3(0.122, 0.101, 0.115), low) * (0.72 + 0.6 * relief);
     lit = mix(lit, urban, dark);
-    float alpha = body * smoothstep(0.0, 0.065, cover) * mix(0.72, 1.0, smoothstep(0.1, 0.7, cover));
-    return vec4(lit, alpha * mix(1.0, 0.55, dark * (1.0 - storm)));
+    return vec4(lit, shape.w * mix(1.0, 0.55, dark * (1.0 - storm)));
   }
 
   #ifdef NEAR_CITY
@@ -76,8 +100,14 @@ export const HORIZON = /* glsl */ `
   // reflections and the solar disc. Keep the hue of the scattered beam.
   vec3 airHighlight(vec3 c) {
     float peak = max(c.r, max(c.g,c.b)) / uIncident;
-    float over = max(0.0, peak-1.35);
-    return c * (1.0 + over/(1.0+over/2.2)/1.35) / (1.0+over/1.35);
+    // (Tokyo's lens looks at the sun through ten kilometres of air: held lower, the glow keeps its colour and
+    // Skytree stands dark against it.)
+    float knee = mix(1.35, 0.5, uOpenSky);
+    float most = mix(2.2, 0.95, uOpenSky);
+    float over = max(0.0, peak-knee);
+    // (ACES turns a bright orange to mustard: lean away from it as the glow brightens.)
+    c *= mix(vec3(1.0), vec3(1.05,0.93,0.98), uOpenSky*min(1.0,over)*clamp(1.5-1.6*c.b/max(c.r,1e-6),0.0,1.0));
+    return c * (1.0 + over/(1.0+over/most)/knee) / (1.0+over/knee);
   }
   #endif
 
@@ -92,18 +122,31 @@ export const HORIZON = /* glsl */ `
       // The horizon texels straddle the ground and sky hemispheres.
       // Blend into the diffuse deck where the shallow ray never reaches it.
       float h = max(0.0, ray.y);
-      vec3 low = textureCube(tDome, normalize(vec3(ray.x, 0.036+h, ray.z))).rgb * uSkyGain;
-      vec3 upper = textureCube(tDome, normalize(vec3(ray.x, 0.84+h, ray.z))).rgb * uSkyGain;
-      vec3 dome = mix(low, upper, 0.12 + 0.84*smoothstep(0.0, 0.08, h));
+      vec4 lowAir = textureCube(tDome, normalize(vec3(ray.x, 0.036+h, ray.z)));
+      vec4 upperAir = textureCube(tDome, normalize(vec3(ray.x, 0.84+h, ray.z)));
+      // The open sky draws its clouds below: take the cube's coarse ones out of the air behind them.
+      vec3 low = lowAir.rgb * mix(1.0, lowAir.a, uOpenSky) * uSkyGain;
+      vec3 upper = upperAir.rgb * mix(1.0, upperAir.a, uOpenSky) * uSkyGain;
+      // Tokyo sees fifteen degrees of sky, not five: the same change from haze to blue, spread over them.
+      float tall = mix(1.0, 2.5, uOpenSky);
+      vec3 dome = mix(low, upper, 0.12 + 0.84*smoothstep(0.0, 0.08*tall, h));
       vec3 diffuse = uSkyLight / 3.141593;
       // At grazing angles aerosols desaturate the whole low-resolution
       // cube. Resolve the blue molecular component above the horizon,
       // retaining the computed brightness and forward-scattered glow.
       float lowSun = smoothstep(-2.5,0.5,uWeather.z) * (1.0-smoothstep(5.0,13.0,uWeather.z));
       vec3 rayleigh = vec3(0.005802,0.013558,0.0331);
-      float blue = smoothstep(0.0,mix(0.104,0.075,lowSun)*(1.0+uWeather.y),h) * (1.0-storm) * smoothstep(-6.0,0.0,uWeather.z);
+      float blue = smoothstep(0.0,mix(0.104,0.075,lowSun)*mix(1.0+uWeather.y,tall,uOpenSky),h) * (1.0-storm) * smoothstep(-6.0,0.0,uWeather.z);
       blue *= 1.0 - smoothstep(0.4,0.94,dot(ray,uTrueSun));
-      dome = mix(dome, diffuse*rayleigh/0.0145, mix(0.6,0.74,lowSun)*blue);
+      vec3 azure = diffuse*rayleigh/0.0145;
+      // (As bright as the computed sky is in that direction, and the hue the winter photographs have.)
+      if (uOpenSky > 0.5) azure = dot(upper,vec3(0.2126,0.7152,0.0722)) * vec3(0.40,1.03,2.2);
+      // With the sun well up, the winter photographs' sky pales to the white of a sunlit wall at the horizon and
+      // is a clean azure above it. The coarse cube holds neither.
+      float high = uOpenSky * (1.0-storm) * smoothstep(9.0,24.0,uWeather.z);
+      dome *= mix(vec3(1.0), vec3(1.36,1.62,1.68), high*exp(-h*6.0));
+      azure = mix(azure, dot(azure,vec3(0.2126,0.7152,0.0722))*1.5*vec3(0.20,1.10,2.36), high);
+      dome = mix(dome, azure, mix(mix(0.6,0.74,lowSun),0.82,uOpenSky)*blue);
       // The long path brightens the limb within a few degrees of the ground,
       // narrower than a texel of the cube. Under a low sun that path is lit
       // by reddened light, most of all on the sun's side.
@@ -112,8 +155,24 @@ export const HORIZON = /* glsl */ `
       float side = smoothstep(-0.3,0.75,dot(normalize(ray.xz+1e-5),normalize(uTrueSun.xz+1e-5)));
       dome *= mix(vec3(1.0), mix(vec3(1.40,1.47,1.50), mix(vec3(1.13,1.14,1.17),vec3(1.42,1.06,0.72),side), lowSun), limb);
       // A thick deck passes a little more blue than red.
-      dome = mix(dome, diffuse * vec3(0.945,1.0,1.045) * (0.84 - 0.31*smoothstep(0.0,0.12,h)), storm);
-      if (range > 30000.0 && h > 0.0) {
+      dome = mix(dome, diffuse * vec3(0.945,1.0,1.045) * (0.84 - 0.31*smoothstep(0.0,0.12*tall,h)*(1.0-uOpenSky*uWeather.w)), storm);
+      // (The clouds' shape is the dearest thing in this sky: worked out once, for the day's light and the city's.)
+      vec4 shape = range > 30000.0 && uOpenSky > 0.5 ? openShape(ray, cover, storm) : vec4(0.5);
+      if (range > 30000.0 && h > 0.0 && uOpenSky > 0.5) {
+        // The same clouds as openClouds, lit by the sky and the sun computed here.
+        float faced = 0.5 - 0.5*dot(ray,uTrueSun);
+        float bright = shape.y*0.65 + 0.35*(1.0-shape.x);
+        vec3 lit = diffuse * mix(0.72,1.3,bright);
+        vec3 beam = uSunL * (0.22 + 0.42*faced) / 3.141593 * mix(0.5,1.0,bright);
+        lit += (1.0-storm) * beam * min(1.0, 1.15*uIncident/max(1e-6,max(beam.r,beam.g)));
+        // (A thin cloud never darkens the bright air it stands in.)
+        lit = max(lit, dome*mix(1.0,1.12,bright));
+        vec3 luma = vec3(0.2126,0.7152,0.0722);
+        lit *= mix(1.0, max(1.0, 1.3*dot(dome,luma)/max(1e-6,dot(lit,luma))), high);
+        vec3 deck = dome * mix(0.84,1.13,shape.y*0.6+0.4*(1.0-shape.z));
+        lit = mix(lit, deck, storm);
+        dome = mix(dome, lit, shape.w*smoothstep(0.0,0.11,h)*(1.0-uWeather.w));
+      } else if (range > 30000.0 && h > 0.0) {
         vec2 p = vec2(atan(ray.x,ray.z),h*3.6)*10.0 + uDrift;
         float edge = strata(p + 1.5*strata(p*0.44));
         float cloud = smoothstep(0.64-0.42*cover,0.77-0.32*cover,edge);
@@ -126,6 +185,17 @@ export const HORIZON = /* glsl */ `
         vec3 beam = uSunL * (0.22 + 0.42*faced) / 3.141593 * mix(1.0,0.55,relief);
         lit += (1.0-storm) * beam * min(1.0, 1.25*uIncident/max(1e-6,max(beam.r,beam.g)));
         dome = mix(dome, lit, body*cloud*smoothstep(0.0,0.07,cover));
+      }
+      // Dusk away from the sun: the band over the horizon stays the brightest, and blue rather than violet.
+      float dusk = uOpenSky * (1.0-storm) * smoothstep(-8.0,-4.0,uWeather.z) * (1.0-smoothstep(-3.0,0.5,uWeather.z));
+      dome *= mix(vec3(1.0), vec3(0.95,1.16,1.10)*(1.0+0.55*exp(-h*11.0)), dusk);
+      float dark = uOpenSky * (1.0-smoothstep(-8.5,-3.5,uWeather.z));
+      if (dark > 0.0) {
+        // The city's own light on its air, five times the zenith's near the ground (Garstang, "Model for artificial
+        // night-sky illumination", 1986): blue-grey in clear air, and amber-grey on the underside of a cloud deck.
+        vec3 clear = mix(vec3(0.0045,0.0075,0.015), vec3(0.040,0.043,0.056), exp(-h*13.0));
+        vec3 under = mix(vec3(0.036,0.031,0.028), vec3(0.098,0.077,0.062), exp(-h*6.0)) * (0.62+0.76*(storm > 0.0 ? shape.y : 0.5));
+        dome += dark * mix(clear, under, storm) * uIncident;
       }
       float disc = 1.0-smoothstep(0.0043,0.0052,length(ray-uTrueSun));
       dome = airHighlight(dome);

@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { centre } from './eiffel.js'
+import { SKYTREE } from './skytree.js'
+import { skytreeGlow } from '../tokyo.js'
 
 // Shared photographic light. The ny prefix on shader functions is historical.
 // Keep the roof field in model metres, the shadow transforms in world metres.
@@ -26,24 +28,48 @@ export const LIGHTS = {
     tower: { at: centre, heights: [30, 85, 165, 250], power: [15000, 10000, 6000, 3000], size: [48, 26, 14, 9] },
     meter: { key: 4.85, glare: 2.1, low: 0.75, deck: 1.1, rain: 0.2, snow: 0.62, fog: 0.12 },
     haze: { fog: 0.21, rain: 0.11, cover: 0.1 },
-    waves: 0.024, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.07,
+    waves: 0.024, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.07, glare: 1,
     // How rough a wet surface is: zinc laid in seams and worn paving pond in places, not in sheets.
     film: { roof: 'mix(0.26, 0.62, vnoise(pc.xz / 6.0))', piece: '0.44' },
   },
+  // The lens stands 222 m over Komagata. The volume covers the near city from the Asakusa bank to the blocks behind Skytree.
+  tokyo: {
+    centre: [-250, 100], span: 3072, step: 4, grid: false, street: 'tkGlow(pc.xz)',
+    // Its height texture holds 2.5 m steps, for a tower of 634 m (detail.js).
+    roof: 637.5,
+    near: { reach: 2400, top: 650, wide: 9500, wideTop: 650 },
+    // One map in colour, from the lamps that are drawn (cityLights.js): metres across, and pixels.
+    lamps: { x: -1350, z: -1250, span: 2816, size: 1408, liteSize: 1024 },
+    balance: [1.045, 0.985, 1.02],
+    // Skytree's floodlight thrown back by its steel: from the foot, the middle of the shaft and the two decks. The colour
+    // is the night's (skytreeGlow). `hollow`: the height texture has a solid tower there, for reflections; the light must not.
+    tower: { at: SKYTREE, heights: [40, 150, 345, 452], power: [16000, 15000, 14000, 7000], size: [34, 24, 28, 18], glow: skytreeGlow, hollow: 40 },
+    meter: { key: 4.1, glare: 2.3, low: 0.75, dusk: 0.8, deck: 1.0, rain: -0.12, snow: 0.62, fog: 0.12 },
+    haze: { fog: 0.21, rain: 0.11, cover: 0.1, low: -0.12, from: 2700 },
+    waves: 0.024, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.05, glare: 1, columns: true,
+    // Stray light inside a lens keeps the deepest shade off black by day, as the city's glow does by night.
+    stray: 0.003,
+    // The lit tower's halo: its height, and how much the air scatters when it is clear, in rain and in fog.
+    halo: { height: 600, clear: 0.02, rain: 0.17, fog: 0.4 },
+    film: { roof: 'mix(0.2, 0.6, vnoise(pc.xz / 5.0))', piece: '0.44' },
+  },
 }
-// Cities seen from close by, London and Paris: the light is fitted to the near view, and the stonework, roofs, trees and
+// Cities seen from close by, London, Paris and Tokyo: the light is fitted to the near view, and the stonework, roofs, trees and
 // boats, the visible sky and the contact shade all share it. New York is seen whole, from 14 km.
 export const isNear = (id) => !!LIGHTS[id]?.near
 
 function volumeSettings(id) {
-  const { centre, span, step, grid, tower } = LIGHTS[id]
+  const { centre, span, step, grid, tower, roof = 510 } = LIGHTS[id]
   return `
     #define FIELD_CENTRE vec2(${centre[0]}.0, ${centre[1]}.0)
     #define FIELD_SIZE ${span}.0
     #define FIELD_STEP ${step.toFixed(1)}
+    #define ROOF_SCALE ${roof.toFixed(1)}
     ${grid ? '#define GRID_WALLS' : ''}
     ${!tower ? '' : `
       #define TOWER
+      ${tower.hollow ? `#define TOWER_HOLLOW ${tower.hollow.toFixed(1)}` : ''}
+      ${tower.glow ? '#define TOWER_TINT' : ''}
       const vec3 TOWER_AT[4] = vec3[4](${tower.heights.map((h) => `vec3(${[tower.at[0], h, tower.at[1]].map(f).join(', ')})`).join(', ')});
       const vec4 TOWER_I = vec4(${tower.power.map(f).join(', ')});
       const vec4 TOWER_R = vec4(${tower.size.map(f).join(', ')});`}
@@ -146,7 +172,8 @@ export function nearExposure(look, sky, view, most, m = LIGHTS.london.meter) {
   const reading = domeMeter(look, sky, view.bearing, view.elevation, glare)
   const low = smooth(11, 0, alt) * smooth(-5, -0.5, alt)
   const deck = smooth(0.56, 1, cover)
-  const stops = (1 - deck) * low * m.low + smooth(-4,6,alt) * (deck * m.deck + rain * m.rain - m.snow*snow - m.fog*fog)
+  // (m.dusk: the quarter of an hour round the horizon itself, when the sun has gone and the lamps are not yet up.)
+  const stops = (1 - deck) * low * m.low + (1 - deck) * (m.dusk ?? 0) * smooth(1.6, -0.4, alt) * smooth(-5, -2, alt) + smooth(-4,6,alt) * (deck * m.deck + rain * m.rain - m.snow*snow - m.fog*fog)
   return Math.min(most, m.key / Math.max(reading, 1e-6)) * 2 ** -stops
 }
 
@@ -166,6 +193,10 @@ export function lowSunBalance(day, alt, low = [1.035, 0.985, 1.045]) {
   const k = smooth(13, 6, alt) * smooth(-3, 1, alt)
   return day.map((v, i) => v + (low[i] - v) * k)
 }
+
+// Toward a low sun every metre of haze in front of the subject shines: count less of it there (LIGHTS' haze.low), until
+// the sun has climbed well out of the frame.
+export const clearNear = (haze, alt) => (haze.low ?? 0) * smooth(38, 16, alt) * smooth(-3, 1, alt)
 
 // The curve's toe sinks open shade under a high sun. Ease the contrast there;
 // a grey day keeps more of it, and a low sun and the night keep the setting.
@@ -268,8 +299,9 @@ export const lightUniforms = {
   uVolSky: { value: null },
   uVolSun: { value: null },
   uVolLamp: { value: null },
-  uVolTower: { value: null }, // how much of each of the lit tower's four sources is seen (Paris)
+  uVolTower: { value: null }, // how much of each of the lit tower's four sources is seen
   uTowerOn: { value: 0 },
+  uTowerTint: { value: new THREE.Vector3(1, 1, 1) }, // that night's colour (Tokyo)
   uSunIll: { value: new THREE.Vector3() }, // the sun on the city through the clouds, for the bounce
   uSkyIll: { value: new THREE.Vector3() }, // the sky on level ground
   uAureole: { value: new THREE.Vector3() }, // the glow round the sun, on a surface facing it (atmosphere.js)
@@ -413,7 +445,12 @@ const BAKE_FRAG = /* glsl */ `
   uniform vec2 uAxis; // the plinth's length axis (x, z)
   varying vec2 vUv;
   const vec3 RAY[${RAYS}] = vec3[${RAYS}](${sphere(RAYS).map((v) => `vec3(${v.map(f).join(', ')})`).join(', ')});
-  float roof(vec2 xz) { return 510.0 * textureLod(uHeights, xz / ${REACH}.0 + 0.5, 0.0).r; }
+  float roof(vec2 xz) {
+    #ifdef TOWER_HOLLOW
+      if (distance(xz, TOWER_AT[0].xz) < TOWER_HOLLOW) return 0.0;
+    #endif
+    return ROOF_SCALE * textureLod(uHeights, xz / ${REACH}.0 + 0.5, 0.0).r;
+  }
   float lit(vec3 p) {
     #ifdef GRID_WALLS
       vec4 c = uNearMatrix * vec4(p, 1.0);
@@ -748,6 +785,9 @@ export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
   // roofs between leave of them (baked, uWhich 3).
   uniform mediump sampler3D uVolTower;
   uniform float uTowerOn;
+  #ifdef TOWER_TINT
+    uniform vec3 uTowerTint;
+  #endif
   vec3 towerLight(vec3 p, vec3 n) {
     if (uTowerOn < 0.004) return vec3(0.0);
     vec4 seen = mix(vec4(1.0), texture(uVolTower, nyVolUv(p + n * FIELD_STEP)), nyInside(p));
@@ -759,7 +799,11 @@ export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
       float facing = max(0.0, dot(n, to) * inversesqrt(r2 + 1.0) + 0.4 * wide) / (1.0 + 0.4 * wide);
       sum += seen[i] * TOWER_I[i] * facing / (r2 + TOWER_R[i] * TOWER_R[i]);
     }
-    return vec3(1.0, 0.53, 0.17) * sum * uTowerOn;
+    #ifdef TOWER_TINT
+      return uTowerTint * sum * uTowerOn;
+    #else
+      return vec3(1.0, 0.53, 0.17) * sum * uTowerOn;
+    #endif
   }
   #endif
   float nyLamps(vec3 p, vec3 n) { return nyFacing(texture(uVolLamp, nyVolUv(p + n * FIELD_STEP)), n) * nyInside(p); }

@@ -70,7 +70,9 @@ export const SHOTS_BY_CITY = {
     { name: 'winter', at: '2026-06-21T02:00:00Z', wx: 'clear' },
   ],
   tokyo: [
-    { name: 'sunrise', at: '2026-11-21T21:25:00Z', wx: 'clear' },
+    { name: 'sunrise', at: '2026-11-21T21:40:00Z', wx: 'clear' },
+    { name: 'june', at: '2026-06-20T19:50:00Z', wx: 'clear' }, // the sun behind Skytree
+    { name: 'late-night', at: '2026-11-21T18:00:00Z', wx: 'clear' }, // the projectors dimmed
     { name: 'noon', at: '2026-11-22T03:00:00Z', wx: 'clear' },
     { name: 'golden', at: '2026-11-22T06:55:00Z', wx: 'clear' },
     { name: 'twilight', at: '2026-11-22T07:53:00Z', wx: 'clear' },
@@ -190,7 +192,7 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   for (const shot of SHOTS_BY_CITY[CITY]) {
-    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'twilight', 'late-night', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
+    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'june', 'twilight', 'late-night', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
     const page = await ctx.newPage()
     const errors = []

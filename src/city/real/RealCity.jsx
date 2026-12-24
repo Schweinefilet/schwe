@@ -14,7 +14,7 @@ import { obstructionLights } from '../solids.js'
 import Precip from '../Precip.jsx'
 import { elevation, harbourGround, valleyGround } from './terrain.js'
 import { detailLayer } from './detail.js'
-import { cityLights } from './cityLights.js'
+import { cityLights, lampPools } from './cityLights.js'
 import { expressway } from './sumida.js'
 import { framing, nearPlane } from './camera.js'
 import { CAM, LOOK, RAD, STILL, fitShadow, nightMonth, nightNumber } from '../rig.js'
@@ -22,7 +22,7 @@ import { Atmosphere } from './atmosphere.js'
 import { CLOUDS_GLSL } from './clouds.js'
 import { NIGHT_EXPOSURE, exposureFor, realLookFor } from './look.js'
 import { groundGeometry, realBuildingMaterial, realGroundMaterial, realUniforms, towerGeometry } from './materials.js'
-import { LIGHTS, LightVolume, SPECTRAL_GLSL, WideShadow, fitPlinth, lightUniforms, isNear, lowSunBalance, easedContrast, lensVeil, nearExposure, nyExposure, shadowPoints, skyScale, twilightTint, viewPoints, viewUniform } from './cityLight.js'
+import { LIGHTS, LightVolume, clearNear, SPECTRAL_GLSL, WideShadow, fitPlinth, lightUniforms, isNear, lowSunBalance, easedContrast, lensVeil, nearExposure, nyExposure, shadowPoints, skyScale, twilightTint, viewPoints, viewUniform } from './cityLight.js'
 import { Pipeline } from './pipeline.js'
 
 // New York, Paris and London as photographs: the same models and the same live sun and weather as the studio,
@@ -53,11 +53,12 @@ export const STYLES = {
   paris: { windowGain: 0.91, streetGain: 2.6, air: [0.27, 0.9], greyKey: 0.12, tone: THREE.ACESFilmicToneMapping, balance: [1.03, 1, 0.99], saturation: 1.06, contrast: 1.18 },
   sydney: { windowGain: 0.8, streetGain: 2.4, openSky: true, exposure: 1.12, dayExposure: 1.09, rainGlow: 0.045, skyglow: [1.7, 3.2, 6], greyKey: 0.12, air: [0.34, 1.65], tone: THREE.ACESFilmicToneMapping, balance: [1, 1.02, 1.045], saturation: 1.08, contrast: 1.13 },
   mecca: { windowGain: 0.75, streetGain: 1.6, exposure: 1.13, dayExposure: 1.11, rainGlow: 0.035, openSky: true, skyglow: [1.9, 2.7, 4.6], greyKey: 0.14, air: [0.72, 2.0], tone: THREE.ACESFilmicToneMapping, balance: [1.025, 1, 0.985], saturation: 1.01, contrast: 1.04 },
-  tokyo: { windowGain: 0.95, streetGain: 4.1, exposure: 1.18, dayExposure: 1.12, rainGlow: 0.07, openSky: true, skyglow: [2, 4.2, 9], greyKey: 0.1, air: [0.26, 1.6], tone: THREE.ACESFilmicToneMapping, balance: [1.02, 1, 1.01], saturation: 1.06, contrast: 1.08 },
+  tokyo: { windowGain: 0.95, streetGain: 4.1, rainGlow: 0.07, openSky: true, greyKey: 0.1, air: [0.2, 1.1], tone: THREE.ACESFilmicToneMapping, balance: [1.01, 1, 0.995], saturation: 1.06, contrast: 1.08 },
   // Cooler stone and stronger street lights along the Thames.
   london: { windowGain: 0.44, streetGain: 2.25, greyKey: 0.16, air: [0.32, 0.84], tone: THREE.ACESFilmicToneMapping, balance: [0.99, 1.01, 1.065], saturation: 1.045, contrast: 1.10 },
 }
 
+const halo = new THREE.Vector3()
 const maps = (id) => ['ground', 'cover', 'context'].map((part) => `/models/${id}-${part}.png`)
 const surroundings = (id) => [`/models/${id}-context.json`, `/models/${id}-context.bin`]
 const binary = (loader) => loader.setResponseType('arraybuffer')
@@ -103,7 +104,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     const geometry = cityGeometry(o, city, groundMap.image)
     const height = city.id === 'mecca' || city.id === 'sydney' ? elevation(gltf) : null
     const detail = detailLayer({geometry, matrixWorld: o.matrixWorld}, coverMap, groundMap, city, lite, towersBin, meta, height)
-    if (near) detail.pools = lampMap(detail.group, physical.lamps)
+    if (near && !physical.lamps.span) detail.pools = lampMap(detail.group, physical.lamps)
     if (FX.pbr) for (const m of mats) m.userData.uniforms.uHeights.value = detail.texture
     const buildings = new THREE.Mesh(geometry, mats)
     buildings.matrixAutoUpdate = false
@@ -144,6 +145,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     }
     // Before the context map goes to the GPU: the far districts' lights read it.
     const streets = city.id === 'tokyo' ? cityLights(meta, expressway, groundMap, contextMap, city, lite) : null
+    if (streets) detail.pools = lampPools(streets.lamps, detail.group, lite)
     return { buildings, lights, ground, towers, detail, streets }
   }, [gltf, city, groundMap, coverMap, contextMap, contextJson, towersBin, lite])
 
@@ -316,6 +318,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     plasterUniforms.uWet.value = l.wet
     plasterUniforms.uTime.value = t
     detail.update?.(t)
+    if (streets) streets.paint.userData.sun.value = FX.clouds ? l.sunThrough : 1
     signSpill(plasterUniforms.uSpill.value, t)
     for (const mesh of detail.group.children) {
       mesh.material.userData.sun.value = FX.clouds ? l.sunThrough : 1
@@ -349,7 +352,11 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     if (physical) {
       lightUniforms.uSunIll.value.fromArray(l.sunLight).multiplyScalar(l.sunThrough)
       viewUniform.value = st.exposure
-      lightUniforms.uTowerOn.value = physical.tower ? towerPower.value * l.night : 0
+      if (physical.tower?.glow) {
+        const { tint, power } = physical.tower.glow(cityClock[city.id].uDay.value, cityClock[city.id].uHour.value)
+        lightUniforms.uTowerTint.value.fromArray(tint)
+        lightUniforms.uTowerOn.value = power * l.night
+      } else lightUniforms.uTowerOn.value = physical.tower ? towerPower.value * l.night : 0
       lightUniforms.uSpecMax.value = 5 / st.exposure
     }
 
@@ -373,7 +380,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       balance: FX.grade ? (near ? lowSunBalance(style.balance, l.alt, physical.balance) : style.balance) : [1, 1, 1],
       saturation: FX.grade ? style.saturation : 1,
       contrast: FX.grade ? (near ? easedContrast(style.contrast, l) : style.contrast) : 1,
-      lift: (near ? 0.012 : 0.009) * l.night + 0.06 * veil,
+      lift: (near ? 0.012 : 0.009) * l.night + 0.06 * veil + (physical?.stray ?? 0) * (1 - l.night),
       bloom: 0.035 + ((ny ? 0.065 : 0.05) + (style.rainGlow ?? 0) * Math.max(l.rain, l.fog)) * l.night + veil,
       sunE: l.sunE,
       sunDir: l.sunTrue,
@@ -389,16 +396,21 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       beacon: city.id === 'paris' && towerPower.value && l.night > 0
         ? [centre[0] + city.offset[0], centre[1] + city.offset[2], beamAngle, l.night]
         : null,
-      paris: city.id === 'paris',
+      glare: physical?.glare ?? 0,
+      halo: physical?.halo && {
+        light: halo.copy(lightUniforms.uTowerTint.value).multiplyScalar(lightUniforms.uTowerOn.value),
+        at: [physical.tower.at[0] + city.offset[0], physical.tower.at[1] + city.offset[2], physical.halo.height, physical.halo.clear + physical.halo.rain * l.rain + physical.halo.fog * l.fog],
+      },
       skyGain: near ? scene.environmentIntensity : 0,
       openSky: style.openSky,
       coastal: city.id === 'sydney' || city.id === 'mecca',
       weather: city.id !== 'new-york' ? l : null,
       clouds: FX.clouds,
       origin: city.offset,
-      air: near ? [style.air[0] + physical.haze.fog * l.fog + physical.haze.rain * l.rain, style.air[1] + physical.haze.cover * l.cover] : style.air,
+      air: near ? [style.air[0] + physical.haze.fog * l.fog + physical.haze.rain * l.rain + clearNear(physical.haze, l.alt), style.air[1] + physical.haze.cover * l.cover] : style.air,
       skyLight: lightUniforms.uSkyIll.value,
-      distance: v.distance,
+      // (Tokyo's lens is framed on the bridges; its subject stands half as far again.)
+      distance: physical?.haze?.from ?? v.distance,
       fog: l.fog,
       rain: l.rain,
       precipitation: Math.max(l.rain, l.snow) > 0.01,
