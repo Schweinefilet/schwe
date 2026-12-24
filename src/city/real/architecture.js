@@ -90,6 +90,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
       // The shadow map draws each shell's far skin, a lid's thickness behind the lit one, so none shades itself.
       if (shell) Object.assign(m, { side: THREE.DoubleSide, shadowSide: THREE.BackSide })
       m.userData.sun = { value: 1 }
+      m.userData.landmark = landmark
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uNight = plasterUniforms.uNight
         shader.uniforms.uSnow = plaster ? { value: 0 } : realUniforms.uSnow

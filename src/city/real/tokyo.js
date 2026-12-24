@@ -1,3 +1,7 @@
+import { SKYTREE } from './skytree.js'
+import { DIMMED } from '../tokyo.js'
+import { LIGHTS } from './cityLight.js'
+
 // Filter each layer separately so fine grout and sash bars average to
 // their coverage well before the larger bands between storeys disappear.
 const facade = /* glsl */ `
@@ -61,8 +65,9 @@ const facade = /* glsl */ `
     // Rain streaks under the sills and parapet; grime near the road.
     wall *= (0.86+0.24*wear)*(1.-0.2*pulse(floorY+0.06,dy,0.1))*mix(0.8,1.,smoothstep(0.,9.,p.y));
     Mat base = Mat(wall,tiled?0.44:0.8,0.,tiled?0.3:0.72);
-    if(tower) base = Mat(vec3(0.4,0.44,0.46),0.38,0.47,0.12);
-    Mat pane = glassOf(tint+vec3(0.2,0.19,0.17)*shade,tower?0.126:0.065,0.12);
+    // (Coated glass in slim aluminium: photograph 005 of the winter set, the block beside Skytree.)
+    if(tower) base = Mat(vec3(0.25,0.29,0.32),0.3,0.5,0.12);
+    Mat pane = glassOf(tint+vec3(0.2,0.19,0.17)*shade,tower?0.3:0.065,0.12);
     float front = (1.-smoothstep(3.,3.7,p.y))*(office?1.:0.35);
     float glass = max(bay*sill*(1.-0.86*blank),front*0.85*(1.-blank));
     // Balconies on the flats' long walls: a pale slab edge and the shadow behind it at every floor.
@@ -90,7 +95,7 @@ const ground = /* glsl */ `
   vec3 palCtxStreet(float c) {return vec3(0.15,0.155,0.16)*(1.-0.35*c);}
   vec3 palCtxRoof(float k,float h) {return k<0.07?vec3(0.14,0.26,0.21):k<0.11?vec3(0.14,0.22,0.32):mix(vec3(0.17,0.18,0.2),vec3(0.54,0.53,0.51),k);}
   vec3 palCtxWall(float k,float h) {return k<0.16?vec3(0.27,0.15,0.1):mix(vec3(0.42,0.36,0.28),vec3(0.72,0.71,0.68),k);}
-  const vec3 WATER_BODY = vec3(0.044,0.074,0.068);
+  const vec3 WATER_BODY = vec3(0.074,0.084,0.074);
   float palFetchWind(float U) {return min(U,5.4);}
   vec3 palStreetLamp(vec2 p) {return tkStreet(p);}
   const float CTX_NIGHT = 0.62; // the far lamps are points (cityLights.js)
@@ -105,31 +110,115 @@ const ground = /* glsl */ `
     r = mix(r,0.82,road);
   }
 `
+
+// ---------------------------------------------------------------------------------------------------
+// Light after dark
+
+const f = (v) => v.toFixed(1)
+const { x: X0, z: Z0, span: SPAN } = LIGHTS.tokyo.lamps
+// The lamps that are drawn light their own streets, in their own colours (lampPools in cityLights.js).
+const light = /* glsl */ `
+  uniform sampler2D uPool;
+  vec4 lampField(vec2 q,float lod) {
+    vec4 t = textureLod(uPool,(q-vec2(${f(X0)},${f(Z0)}))/${f(SPAN)},lod);
+    return t*t*${f(3)};
+  }
+  vec3 pool(vec3 p) {
+    if(p.y>34.) return vec3(0.);
+    vec4 t = lampField(p.xz,0.);
+    // The street's lamps hang at five to nine metres: walls catch them below, roofs do not.
+    // (More on the road itself, which lies square to them.)
+    return t.rgb*mix(1.15,0.55,smoothstep(0.5,2.5,p.y))*(1.-smoothstep(3.5,11.,p.y)) + t.a*vec3(1.,0.66,0.34)*exp(-pow((p.y-19.)/5.,2.));
+  }
+  // The same light spread over a block, for what climbs the walls above the lamps.
+  vec3 tkGlow(vec2 q) { return lampField(q,4.6).rgb*2.2; }
+`
+
+// Lamps on the pieces: Skytree's floodlight, and the banks and bridges.
+const TOWER_LAMPS = /* glsl */ `
+      vec2 axisOff = nyP.xz-TOWER_AT[0].xz;
+      float far = length(axisOff);
+      // The projectors stand inside the lattice, at the foot and on both decks, and shine up and out through it. A member shows
+      // the side it turns to the axis, and its underside; what faces the lens is dark steel against the lit shaft.
+      float inner = far<0.5 ? 0. : -dot(nyN.xz,axisOff)/far;
+      float shape = vLamp.y>0.5 ? 0.8+0.3*max(0.,-nyN.y) : 0.34+1.1*max(0.,inner)+0.55*max(0.,-nyN.y);
+      shape *= 1.-0.6*smoothstep(0.5,0.95,nyN.y);
+      vec3 lamp = vLamp.x<0. ? towerLight(-vLamp.x,vLamp.y,nyP.y,nyN.y)*shape : vLamp;
+      if(uHour<12.) lamp *= ${DIMMED};
+      // The city's own light from below, all that shows of the steel once the projectors are dimmed.
+      vec3 below = diffuseColor.rgb*tkGlow(TOWER_AT[0].xz)*(0.62-0.38*nyN.y)*(0.06+0.5*exp(-nyP.y/150.));
+      totalEmissiveRadiance = uNight*(lamp+below);`
+const BANK_LAMPS = /* glsl */ `
+      vec3 lamp = max(vLamp,vec3(0.));
+      float bulb = smoothstep(0.75,1.1,max(lamp.r,max(lamp.g,lamp.b)));
+      // Lit paint keeps its form: the fixtures stand below and to the sides.
+      float fixture = 0.16+1.15*max(0.,0.3-nyN.y)+0.55*max(0.,dot(nyN,vec3(-0.78,-0.2,0.59)));
+      lamp *= mix(fixture,1.,bulb);
+      // The expressway's deck is lit by its own lamps now (pool).
+      if(nyP.y>16.5 && nyP.y<20. && vLamp.x>0.2 && vLamp.x<0.35 && vLamp.z<0.1) lamp *= 0.1;
+      if(vLamp.x>0.7 && vLamp.x<0.73 && vLamp.z<0.07 && nyP.y>27.) {
+        // The flame, lit from the roof under it (photograph 119): bright belly, dark back, the plaza's lamps along its side.
+        float under = max(0.,0.45-0.55*nyN.y);
+        float side = max(0.,dot(nyN,normalize(vec3(-0.62,-0.35,0.7))));
+        lamp = vec3(1.,0.62,0.13)*(0.05+0.62*under*under+0.75*side*side)*exp(-max(0.,nyP.y-28.)/16.);
+      }
+      totalEmissiveRadiance = uNight*lamp;`
+const detail = (tower) => (tower ? TOWER_LAMPS : BANK_LAMPS)
+
+// What the river mirrors after dark where nothing is traced (phones): the two bridges and Skytree, met by the mirrored ray.
+const mirror = /* glsl */ `
+  vec3 bridgeMirror(vec3 p,vec3 ray,vec2 a,vec2 b,vec3 lit,float top) {
+    vec2 ab = b-a;
+    float l = length(ab);
+    vec2 n = vec2(-ab.y,ab.x)/l;
+    float t = dot(a-p.xz,n)/(abs(dot(ray.xz,n))<1.e-4 ? 1.e-4 : dot(ray.xz,n));
+    if(t<0.||t>420.) return vec3(0.);
+    float s = dot(p.xz+ray.xz*t-a,ab/l);
+    float y = ray.y*t;
+    return lit*smoothstep(-4.,6.,s)*smoothstep(-4.,6.,l-s)*smoothstep(0.5,3.,y)*(1.-smoothstep(top*0.6,top*1.5,y));
+  }
+  vec3 bridgesMirror(vec3 p,vec3 ray) {
+    return bridgeMirror(p,ray,vec2(-430.,-55.),vec2(-305.,31.),vec3(1.5,0.17,0.08),10.)
+      + bridgeMirror(p,ray,vec2(-570.,153.),vec2(-443.,229.),vec3(0.13,0.5,1.4),13.);
+  }
+  float towerMirror(vec3 p,vec3 ray) {
+    vec2 to = vec2(${SKYTREE.map(f).join(',')})-p.xz;
+    float t = dot(to,ray.xz)/max(1.e-4,dot(ray.xz,ray.xz));
+    if(t<=0.) return 0.;
+    float y = t*ray.y;
+    float wide = mix(30.,9.,clamp(y/500.,0.,1.));
+    return (1.-smoothstep(0.6*wide,1.5*wide,length(to-t*ray.xz)))*(1.-smoothstep(560.,630.,y));
+  }
+  // (A macro: the tower's uniforms are declared after the city's code, with the shared light.)
+  #define tokyoMirror(p,ray) (bridgesMirror(p,ray)+uTowerTint*uTowerOn*towerMirror(p,ray))
+`
+
+// Rain on the streets at night. A lamp eight metres up is mirrored in a wet road some thirty metres nearer the lens, drawn
+// out along the view and broken by the texture of the asphalt.
+const wet = /* glsl */ `
+  if(uNight>0.004 && uWetness>0.02 && onTop>0.5 && water<0.5) {
+    vec2 q = vWorld.xz-uOrigin.xz;
+    vec2 fwd = normalize(vWorld.xz-cameraPosition.xz);
+    float road = smoothstep(0.3,0.6,avenue(q));
+    #ifdef NY_LITE
+    vec3 lamps = lampField(q+fwd*17.,1.).rgb*1.25;
+    #else
+    vec3 lamps = max(lampField(q+fwd*9.,0.).rgb,max(lampField(q+fwd*20.,0.).rgb,lampField(q+fwd*32.,0.).rgb*0.8));
+    #endif
+    vec2 path = vec2(dot(q,fwd),dot(q,vec2(-fwd.y,fwd.x)));
+    float broken = vnoise(vec2(path.x/11.,path.y/1.9));
+    totalEmissiveRadiance += uNight*uWetness*(1.-uSnow)*(1.-max(green,trees))*lamps*(0.03+0.42*broken*broken)*mix(0.35,1.,road);
+  }
+`
+
 export const TOKYO = {
   facade,
-  ground,
+  ground: ground + mirror,
   relief: ['30.0', 36],
   select: 'fm = tokyoSurface(pc,nWorld,vBake.y,vTop,vLandmark);',
   afterNight: '',
-  reflection: /* glsl */ `
-    if(water>0.1 && uSsr<0.5) {
-      // Without the reflection buffer use local slopes to break up the sky.
-      float ripple = clamp(0.85+3.5*wvn.z+2.9*wvn.x,0.48,1.4);
-      diffuseColor.rgb *= ripple;
-      roughnessFactor *= ripple;
-    }
-    if(water>0.1 && uNight>0.004) {
-      vec2 q = vModel.xz-vec2(-368.,-12.);
-      float path = exp(-abs(dot(q,vec2(-0.572,0.82)))*0.035);
-      float along = dot(q,vec2(0.82,0.572))+wvn.z*78.;
-      float glint = pow(max(0.,cos(along*0.49)),6.)*grain;
-      totalEmissiveRadiance += vec3(1.,0.113,0.043)*water*uNight*path*
-        (1.-smoothstep(60.,82.,abs(along)))*(0.006+0.55*glint);
-      if(uSsr<0.5) {
-        vec2 k = vModel.xz-vec2(-506.,191.);
-        float crossK = dot(k,vec2(-0.513,0.858));
-        float sweep = exp(-abs(crossK)*0.028)*(1.-smoothstep(57.,81.,abs(dot(k,vec2(0.858,0.513)))));
-        totalEmissiveRadiance += vec3(0.08,0.32,1.)*water*uNight*sweep*(0.015+glint);
-      }
-    }`,
+  light,
+  wet,
+  detail,
+  mirror: 'tokyoMirror',
 }

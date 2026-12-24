@@ -86,7 +86,7 @@ Lamp spacing, the number of cars, boats, roof plant, trees along the avenues and
 
 The [surface shader](../../src/city/real/tokyo.js) picks a wall from white render, cream and beige tile, brown tile, bare concrete and dark metal by each building's seed. Windows are smaller than in the European cities and side walls are often blank, as they are where neighbours stand half a metre apart. Roofs are concrete and pale membrane, with the green and blue of urethane waterproofing here and there. Derivative-filtered pulses integrate sashes, joints and sills separately, so they average out before they shimmer. These are visual fits to the [photographs](reference.md), without measured material samples.
 
-Tokyo's camera sees far more sky than the others, so it has its own branch in [horizon.js](../../src/city/real/horizon.js): cirrus on a plane overhead that merges into a deck as cover rises, the earth's shadow and rose band opposite a low sun, and a night glow bluer than the other cities'. The other three cities keep their previous sky. Tokyo also sets its own exposure, window gain, street gain, air and grade in `STYLES` ([RealCity.jsx](../../src/city/real/RealCity.jsx)).
+The light, the sky, the shadows, the haze and the exposure were rebuilt in December 2026. [lighting.md](lighting.md) describes them and replaces what this page used to say about them. Tokyo's camera sees far more sky than New York's, London's or Paris's, so within their shared path in [horizon.js](../../src/city/real/horizon.js) it keeps its own cirrus on a plane overhead.
 
 ### After dark
 
@@ -101,15 +101,15 @@ A point smaller than a pixel and a half gets dimmer instead of smaller, which ke
 
 [Skytree's floodlights](shots/studies/skytree-base-night.jpg) stand at the foot and on both decks and shine upward, so each tier starts bright and fades as it climbs. The shaft inside is brighter than the lattice round it. The colour turns with the local evening through vermilion, water blue and violet. This is an illustrative rotation of [Nobori, Iki and Miyabi](reference.md#reading-the-site), dimmed after midnight. It does not follow the operator's calendar or special events.
 
-In rain the bloom widens and the cloud deck overhead picks up the city's light.
+Since December 2026 the lamps also light the streets under them, and Skytree lights its surroundings. In rain the bloom widens, wet roads stretch each lamp, and the cloud deck overhead picks up the city's light.
 
 ## What is still approximate
 
 - The 2023 survey supplies one roof level per match. Mapped parts and pitched roofs preserve some detail, but many setbacks are lost. Median heights account for 4,030 of 58,140 detailed solids (6.9%) and 343,182 of 908,269 context records (37.8%) before excluding the detailed area.
 - The far districts are a height field with simple boxes over 30 m. Their change of detail shows most in clear weather.
-- Reflections end where the screen does. Phones have no traced reflections and use local streaks under the bridges instead.
+- Reflections end where the screen does. Phones have no traced reflections and mirror the sky, and after dark the bridges and Skytree, by formula instead.
 - Fine lattice can still shimmer slightly on a moving camera at standard pixel density.
-- Snow lightens roofs and roads by a fixed amount. No depth is read or assumed.
+- Snow covers roofs and roads by a fixed amount. No depth is read or assumed.
 
 [Noon on a phone](shots/noon-phone.jpg) · [Sunrise](shots/sunrise.jpg) · [Late sun](shots/golden.jpg) · [Blue hour](shots/twilight.jpg) · [Overcast](shots/overcast.jpg) · [Night](shots/night.jpg) · [Night on a phone](shots/night-phone.jpg)
 

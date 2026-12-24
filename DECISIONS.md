@@ -847,3 +847,15 @@ French order of 27 December 2018 allows without an exception. The tower's paint 
 
 In fog the tower stays a pale shape, though at 650 m visibility it would be gone. With the sun in the frame, a fitted veil
 stands in for a lens's glare. The full version is faster than before; the lite one takes about 7% longer.
+
+## 2026-12-24 — Tokyo takes the shared light, and Skytree and the street lamps light the city
+
+The [lighting study](docs/tokyo/lighting.md) has the causes, measurements, rejected attempts and limits. Tokyo has an entry
+in `LIGHTS`. What the shared code still assumed about Paris (a low sun in the frame, the tower's one colour, the height texture's scale) is
+now a setting. The other five cities and the plaster studio are unchanged.
+
+Skytree has four sources in that night's colour, worked out from the schedule it already had. Its hours, colours and midnight
+dimming have not moved. The lamps drawn as points also bake one coloured map of the light under them, so a street and its lamps cannot disagree.
+
+Tokyo keeps its cirrus, now lit by the computed sky and sun. With the sun high, the sky's hue and its pale horizon are fitted to a
+photograph, because the computed one was a dull slate. In fog Skytree stays a faint shape, though at the reading's visibility it would be gone.

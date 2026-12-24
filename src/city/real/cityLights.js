@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { plasterUniforms } from '../plaster.js'
-import { realUniforms } from './materials.js'
+import { realUniforms, sharedDetail } from './materials.js'
+import { LIGHTS } from './cityLight.js'
 
 // Tokyo from the air after dark is points of light strung along its streets (docs/tokyo/reference.md, 49 and
 // 52). These are drawn as points and follow the map: lamps and traffic along the avenues' centre lines (the
@@ -26,7 +27,7 @@ const glare = /* glsl */ `
   varying vec3 vLight;
   void shine(vec4 mv, vec3 light, float size) {
     float px = size * uScale / max(-mv.z, 1.0);
-    float drawn = clamp(px, 1.5 * uPx, 9.0 * uPx);
+    float drawn = clamp(px, 1.6 * uPx, 5.0 * uPx);
     gl_PointSize = drawn;
     vLight = light * min(1.0, (px * px) / (drawn * drawn));
   }
@@ -39,7 +40,9 @@ const pointFrag = /* glsl */ `
     if (uAfter > 0.5 && texelFetch(tBuild, ivec2(gl_FragCoord.xy), 0).a < 64000.0) discard;
     float r = length(gl_PointCoord - 0.5) * 2.0;
     float core = 1.0 - smoothstep(0.1, 1.0, r);
-    gl_FragColor = vec4(vLight * core * core, 1.0);
+    vec3 light = vLight * core * core;
+    // The target's alpha is the share of a pixel's light that contact shade may take (materials.js): none of a lamp's.
+    gl_FragColor = vec4(light, min(1.0, 8.0 * max(light.r, max(light.g, light.b))));
   }
 `
 // Where a car is. Each instance is a slot of road, not a car: cars pass from slot to slot, and everything
@@ -162,7 +165,7 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
     }
   }
   const uniforms = { uNight: plasterUniforms.uNight, uTime: plasterUniforms.uTime, uLit: plasterUniforms.uLit, uScale: { value: 1000 }, uPx: { value: 1 } }
-  const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }
+  const additive = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }
   const lampGeometry = new THREE.BufferGeometry()
   lampGeometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
   lampGeometry.setAttribute('light', new THREE.Float32BufferAttribute(light, 3))
@@ -245,6 +248,9 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
           vPaint = mix(vPaint, vec3(0.03, 0.04, 0.05), step(1.18, position.y) * step(abs(normal.y), 0.5));`)
     shader.fragmentShader = 'varying vec3 vPaint;\n' + shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = vPaint;')
   }
+  paint.userData.sun = { value: 1 }
+  paint.userData.placed = true
+  sharedDetail(paint, city, lite)
   const cars = new THREE.Mesh(body, paint)
   cars.receiveShadow = true
   // One point per car, white or red according to which end the lens sees.
@@ -288,6 +294,8 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
     for (const o of g.children) o.frustumCulled = false
   }
   return {
+    lamps: { at, light }, // for the light they throw (lampPools)
+    paint,
     group, // with the buildings
     glow, // with the ground
     // scale: pixels a metre covers at a metre's distance; px: the device's pixel ratio.
@@ -306,4 +314,62 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
       }
     },
   }
+}
+
+// The light those lamps throw, as one map in colour over the near city. Red, green and blue: lamps that stand in a street,
+// on what is near the ground. Alpha: the lamps on the expressway's deck, 18 m up, which are all one amber. Each is a
+// downward source over a level floor. Square roots are stored, so eight bits reach the faint end of a pool.
+export const POOL_FULL = 3
+export function lampPools({ at, light }, group, lite) {
+  const { x: x0, z: z0, span, size, liteSize } = LIGHTS.tokyo.lamps
+  const n = lite ? liteSize : size
+  const cell = span / n
+  const sum = new Float32Array(n * n * 4)
+  const reach = 30
+  const splat = (x, z, h, rgb, a) => {
+    const u = (x - x0) / cell
+    const v = (z - z0) / cell
+    const r = reach / cell
+    if (u < r + 1 || v < r + 1 || u > n - r - 1 || v > n - r - 1) return
+    const hh = h * h
+    for (let j = Math.ceil(v - r); j < v + r; j++)
+      for (let i = Math.ceil(u - r); i < u + r; i++) {
+        const d2 = ((i + 0.5 - u) ** 2 + (j + 0.5 - v) ** 2) * cell * cell
+        const k = (1 + d2 / hh) ** -1.5 - (1 + (reach * reach) / hh) ** -1.5
+        if (k <= 0) continue
+        const p = (j * n + i) * 4
+        sum[p] += rgb[0] * k
+        sum[p + 1] += rgb[1] * k
+        sum[p + 2] += rgb[2] * k
+        sum[p + 3] += a * k
+      }
+  }
+  for (let i = 0; i < at.length; i += 3) {
+    const y = at[i + 1]
+    // A lit landing upstairs shows a point, and lights little of the street.
+    const k = (y < 6.5 ? 1 : y < 14 ? 0.7 : 0.25) / 16
+    if (y > 20) splat(at[i], at[i + 2], 7, [0, 0, 0], 0.5)
+    else splat(at[i], at[i + 2], Math.max(5, Math.min(y, 9)), [light[i] * k, light[i + 1] * k, light[i + 2] * k], 0)
+  }
+  // The lamps that are pieces of the model: the river walls', the bridges'.
+  for (const mesh of group.children) {
+    const lamps = mesh.geometry.attributes.lamp
+    if (!lamps) continue
+    const poses = mesh.instanceMatrix.array
+    for (let i = 0; i < mesh.count; i++) {
+      const [r, g, b] = [lamps.getX(i), lamps.getY(i), lamps.getZ(i)]
+      const y = poses[i * 16 + 13]
+      if (r < 1.2 || g < 0.8 || y < 5 || y > 26 || b > 0.9) continue
+      if (y > 20) splat(poses[i * 16 + 12], poses[i * 16 + 14], 6, [0, 0, 0], 0.55)
+      else splat(poses[i * 16 + 12], poses[i * 16 + 14], 5, [r * 0.34, g * 0.34, b * 0.34], 0)
+    }
+  }
+  const data = new Uint8Array(n * n * 4)
+  for (let i = 0; i < data.length; i++) data[i] = Math.min(255, Math.round(255 * Math.sqrt(sum[i] / POOL_FULL)))
+  const map = new THREE.DataTexture(data, n, n, THREE.RGBAFormat)
+  map.magFilter = THREE.LinearFilter
+  map.minFilter = THREE.LinearMipmapLinearFilter
+  map.generateMipmaps = true
+  map.needsUpdate = true
+  return map
 }

@@ -40,12 +40,28 @@ export function tokyoTops(geometry, matrix) {
 // shaft behind white steel; Miyabi, violet steel with gold; Nobori, vermilion with white. The fixtures stand
 // at the foot and on top of both decks and shine upward, so each tier starts bright and fades as it climbs.
 // The scheme turns with the local evening and dims after midnight: illustrative, no calendar is read.
+const SCHEMES = [
+  { hue: [0.05, 0.42, 1.75], trim: [0.66, 0.92, 1.3], share: 0.42 },
+  { hue: [0.6, 0.12, 1.62], trim: [1.35, 0.82, 0.3], share: 0.3 },
+  { hue: [1.9, 0.34, 0.045], trim: [1.5, 0.98, 0.66], share: 0.2 },
+]
+const glsl = (v) => `vec3(${v.join(', ')})`
+const byNight = (f) => `k < 1.0 ? ${f(SCHEMES[0])} : k < 2.0 ? ${f(SCHEMES[1])} : ${f(SCHEMES[2])}`
+export const DIMMED = 0.055 // after midnight
+// The same schedule as a source of light on the city: its colour, at equal brightness each night, and its strength.
+export function skytreeGlow(day, hour) {
+  const { hue, trim, share } = SCHEMES[((day % 3) + 3) % 3]
+  const c = hue.map((v, i) => 0.6 * v + 0.4 * (v + (trim[i] - v) * share))
+  const y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  // (Blue and violet paint look, and measure, darker for the same lamps: go half of the way to equal.)
+  return { tint: c.map((v) => v / Math.sqrt(y)), power: hour < 12 ? DIMMED : 1 }
+}
 export const SKYTREE_LIGHT = /* glsl */ `
   // core: 1 the shaft inside the lattice, 0 the lattice. h: metres up. up: the face's normal.
   vec3 towerLight(float gain, float core, float h, float up) {
     float k = mod(uDay, 3.0);
-    vec3 hue = k < 1.0 ? vec3(0.05, 0.42, 1.75) : k < 2.0 ? vec3(0.6, 0.12, 1.62) : vec3(1.9, 0.34, 0.045);
-    vec3 trim = k < 1.0 ? vec3(0.66, 0.92, 1.3) : k < 2.0 ? vec3(1.35, 0.82, 0.3) : vec3(1.5, 0.98, 0.66);
+    vec3 hue = ${byNight((n) => glsl(n.hue))};
+    vec3 trim = ${byNight((n) => glsl(n.trim))};
     float flood = 0.2 + 1.5 * exp(-h / 105.0);
     // The first deck's underside has its own lamps.
     flood += 0.9 * smoothstep(290.0, 336.0, h);
@@ -53,7 +69,7 @@ export const SKYTREE_LIGHT = /* glsl */ `
     if (h > 457.0) flood = 0.34 + 2.0 * exp(-(h - 457.0) / 30.0);
     if (h > 500.0) flood += 0.7 * smoothstep(500.0, 525.0, h);
     float face = 0.5 + 0.8 * clamp(0.45 - up, 0.0, 1.0);
-    return mix(mix(hue, trim, k < 1.0 ? 0.42 : k < 2.0 ? 0.3 : 0.2) * 0.42, mix(hue, trim, 0.12) * 2.6, core) * 1.25 * gain * flood * face;
+    return mix(mix(hue, trim, ${byNight((n) => n.share)}) * 0.42, mix(hue, trim, 0.12) * 2.6, core) * 1.25 * gain * flood * face;
   }
 `
 
@@ -104,6 +120,10 @@ export const TOKYO_PLINTH = /* glsl */ `
   ${STREET}
   vec3 tokyoGround(vec2 q,float open) {
     // The mapped avenues (the ground map's blue) carry most of the light a city shows from the air.
+    #ifdef PHOTO_GROUND
+      // The lamps that are drawn light their own streets (cityLight.js); this is only their glow scattered along the walls.
+      return vec3(0.);
+    #endif
     float avenue = smoothstep(0.16,0.5,texture2D(uGround,(q+uHalf)/(2.*uHalf)).b);
     vec3 carriage = mix(vec3(1.,0.6,0.27),vec3(0.95,0.86,0.72),smoothstep(0.35,0.65,hash21(floor(q/520.))));
     return kitStreets(q,open,tkStreet(q))+avenue*carriage*(0.05+0.2*hash21(floor(q/7.))*hash21(floor(q/31.)))+kitQuayLamps(q,vec3(0.6,0.52,0.36));
