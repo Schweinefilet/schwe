@@ -834,3 +834,16 @@ in finer cells, and its stonework, roofs and trees take the same light as its wa
 The visible sky is read from the sky that lights the city instead of being painted. A small fitted brightening at the
 horizon and sunlight on the clouds make up for what the coarse sky cube loses. The Palace's floodlight has a source at the foot of
 its walls and fades upward. It stays on all night, because no switch-off schedule was found.
+
+## 2026-12-23 — Paris takes the shared light, and the Eiffel Tower becomes a lamp
+
+The [lighting study](docs/paris/lighting.md) has the causes, measurements, rejected attempts and limits. Paris has an
+entry in `LIGHTS`, and the choices London made by name are now settings, so the two cities share one path. The other five
+cities and the plaster studio stay identical to the pixel.
+
+The tower's lamps shine up from inside the lattice, and four sources light the ground, trees, facades and quays round it through
+a baked visibility volume. Its hours, sparkle and beacon are unchanged. Monuments go out at 01:00, the latest hour the
+French order of 27 December 2018 allows without an exception. The tower's paint was measured from a photograph and is no longer red.
+
+In fog the tower stays a pale shape, though at 650 m visibility it would be gone. With the sun in the frame, a fitted veil
+stands in for a lens's glare. The full version is faster than before; the lite one takes about 7% longer.

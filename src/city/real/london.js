@@ -279,7 +279,7 @@ export const LONDON_GLOW = /* glsl */ `
 
 // Bake the actual lamp instances into a two metre grid. The footprint
 // integrates a downward source over a flat receiver below it.
-export function lampMap(group) {
+export function lampMap(group, { x: x0, z: z0, least, most = Infinity }) {
   const size = 1024
   const pixels = new Uint8Array(size * size)
   for (const mesh of group.children) {
@@ -287,11 +287,11 @@ export function lampMap(group) {
     if (!lamps) continue
     const poses = mesh.instanceMatrix.array
     for (let i = 0; i < mesh.count; i++) {
-      if (lamps.getX(i) < 4) continue
-      const x = (poses[i*16+12]+2304)/2
-      const z = (poses[i*16+14]+512)/2
+      if (lamps.getX(i) < least) continue
+      const x = (poses[i*16+12]-x0)/2
+      const z = (poses[i*16+14]-z0)/2
       const h = poses[i*16+13]
-      if (h < 6) continue
+      if (h < 6 || h > most) continue
       for (let j = Math.floor(z)-13; j <= z+13; j++) for (let k = Math.floor(x)-13; k <= x+13; k++) {
         if (j<0 || k<0 || j>=size || k>=size) continue
         const rr = 4*((j+0.5-z)**2 + (k+0.5-x)**2)
@@ -306,13 +306,15 @@ export function lampMap(group) {
   return map
 }
 
-export const LONDON_LIGHT = /* glsl */ `
+export const poolGLSL = ({ x, z }) => /* glsl */ `
   uniform sampler2D uPool;
   vec3 pool(vec3 p) {
     if (p.y>26.0) return vec3(0.0);
-    vec2 uv = (p.xz+vec2(2304.0,512.0))/2048.0;
+    vec2 uv = (p.xz+vec2(${(-x).toFixed(1)},${(-z).toFixed(1)}))/2048.0;
     return vec3(0.62,0.36,0.16) * texture2D(uPool,uv).r * (1.0-smoothstep(7.0,23.0,p.y));
   }
+`
+export const LONDON_LIGHT = /* glsl */ `
   bool county(vec3 p) {
     return p.z>558.0 && p.z<768.0 && abs(p.x+1266.0+(p.z-562.0)*0.134)<17.0;
   }

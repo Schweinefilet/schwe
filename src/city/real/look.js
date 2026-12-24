@@ -2,7 +2,7 @@ import { getPosition } from 'suncalc'
 import { lookFor, weatherOf } from '../look.js'
 import { SUN_E, mieFor, sunAt } from './atmosphere.js'
 import { cloudThreshold } from './clouds.js'
-import { LIGHTS, lowSun, nightSky, toRgb } from './cityLight.js'
+import { LIGHTS, isNear, lowSun, nightSky, toRgb } from './cityLight.js'
 
 // Everything each city is lit by at one moment, from the same inputs as the studio's look
 // (look.js): the sun's position (SunCalc) and the city's one weather reading. Plain numbers and arrays, so
@@ -65,15 +65,8 @@ export function realLookFor(city, date, wx) {
   const dark = base.night
   const glow = dark * (0.0004 + 0.004 * cover)
   const nightGlow = [glow * 1.0, glow * 0.72, glow * 0.48]
-  // As the windows go out, let the cooler sky separate the unlit roofs
-  // and distant towers. Keep the evening exposure and landmark lights.
-  if (city.id === 'paris') {
-    const sky = dark * (1 - smooth(0.1, 0.5, base.lit))
-    nightGlow[0] += sky * 0.009
-    nightGlow[1] += sky * 0.015
-    nightGlow[2] += sky * 0.027
-  }
-  if (city.id === 'london') {
+  // As the windows go out, the cooler sky separates the unlit roofs and distant towers.
+  if (isNear(city.id)) {
     const fill = nightSky(dark, base.lit, cover)
     nightGlow.splice(0, 3, ...fill.map((v,i) => v * (1 + base.late * [0,0.08,0.22][i])))
   }

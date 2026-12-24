@@ -26,8 +26,9 @@ export const sections = [
   [103, 22.4, 11.5],
   [115.7, 19, 9.2],
 ]
-const steel = 0x68544a,
-  bronze = 0x916c53,
+// The paint as the photographs show it under an even sky (docs/paris/lighting.md).
+const steel = 0x665a50,
+  bronze = 0x766759,
   shadow = 0x312d2c
 const filament = [2.7, 1.05, 0.18],
   amber = [0.96, 0.33, 0.065],
