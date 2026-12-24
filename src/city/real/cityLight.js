@@ -53,24 +53,77 @@ export const LIGHTS = {
     halo: { height: 600, clear: 0.02, rain: 0.17, fog: 0.4 },
     film: { roof: 'mix(0.2, 0.6, vnoise(pc.xz / 5.0))', piece: '0.44' },
   },
+  // The lens hangs 100 m over Farm Cove (a phone's 205 m). The volume and the lamps cover the Opera House, the bridge, the
+  // Rocks and the towers behind the gardens. The near shadow map reaches past the arch, the second to the slab's west edge.
+  sydney: {
+    centre: [-420, 100], span: 3072, step: 4, grid: false, street: 'quayGlow(pc.xz)',
+    // Hills to 93 m: the height texture's second channel holds the land, and heights are counted from it.
+    relief: 102,
+    // (The harbour lies along the lower side of the map's box, just inside it: the two maps change over within that margin,
+    // or a low sun's shadows stand at half strength over all the water.)
+    near: { reach: 1700, top: 290, wide: 4600, wideTop: 330, edge: 18 },
+    lamps: { x: -1560, z: -1330, span: 2816, size: 1408, liteSize: 1024, deck: [49, 9] },
+    balance: [1.03, 0.995, 1.0],
+    // The floodlit shells and the lit foyers, thrown back at what stands round them: wide sources over the east and west
+    // flanks, the forecourt and the north foyers.
+    tower: {
+      points: [[56, 30, -4], [-70, 27, 6], [-14, 24, 122], [-6, 19, -62]],
+      power: [2600, 900, 900, 1900], size: [30, 30, 26, 24], glow: () => ({ tint: [1, 0.83, 0.62], power: 1 }), water: true,
+    },
+    meter: { key: 4.1, glare: 2.0, low: 0.75, dusk: 0.6, deck: 1.0, rain: 0, snow: 0.5, fog: 0.12 },
+    haze: { fog: 0.95, rain: 0.2, cover: 0.1, low: -0.2, from: 2300 },
+    // How far the waves spread a mirrored ray, up and down and sideways: from 100 m up over open water a hanger or a
+    // lamp is smeared past telling, where a river's bank a street away is not.
+    smear: [0.06, 0.022],
+    sky: {
+      AZURE: [0.36, 1.1, 2.05], AZURE_HIGH: [0.18, 1.02, 2.55], AZURE_GAIN: 1.4, PALE: [1.26, 1.62, 1.84],
+      // White and amber lamps in equal parts under the cloud. Fog off the sea takes the bridge at 900 m (photograph 14-1).
+      GLOW_DECK: [0.078, 0.07, 0.066], DECK: [0.027, 0.0265, 0.0285], FOG: [350, 2700], NEAREST: 300, TALLER: 4.5, SPENT: 1,
+    },
+    waves: 0.05, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.05, glare: 1, columns: true, stray: 0.0065,
+    film: { roof: 'mix(0.2, 0.6, vnoise(pc.xz / 5.0))', piece: '0.44' },
+  },
 }
+// What an open sky is made of (horizon.js). Tokyo's, from its winter photographs; a city's `sky` replaces what differs.
+const OPEN_SKY = {
+  AZURE: [0.4, 1.03, 2.2], // the blue's hue under a low or middling sun
+  AZURE_HIGH: [0.2, 1.1, 2.36], // and with the sun well up,
+  AZURE_GAIN: 1.5,
+  PALE: [1.36, 1.62, 1.68], // how much brighter the horizon is then
+  DUSK: [0.95, 1.16, 1.1],
+  GLOW: [0.04, 0.043, 0.056], // the city's light on clear night air, at the horizon
+  ZENITH: [0.0045, 0.0075, 0.015], // and overhead
+  GLOW_DECK: [0.098, 0.077, 0.062], // on the underside of a cloud deck, low
+  DECK: [0.036, 0.031, 0.028], // and overhead
+  KNEE: 0.5, // where the glow round the sun begins to roll off
+  MOST: 0.95, // and how far above that it gets
+  FOG: [1300, 3600], // metres over which fog takes the scene
+  TALLER: 0, // how much farther up the evening's glow reaches
+  SPENT: 0, // 1: thin clouds go out with the sun
+  NEAREST: 1450, // nothing closer meets the horizon's air
+}
+export const skySettings = (id) => Object.entries({ ...OPEN_SKY, ...LIGHTS[id]?.sky })
+  .map(([k, v]) => `#define SKY_${k} ${Array.isArray(v) ? `vec${v.length}(${v.map(f).join(', ')})` : f(v)}\n`).join('')
 // Cities seen from close by, London, Paris and Tokyo: the light is fitted to the near view, and the stonework, roofs, trees and
 // boats, the visible sky and the contact shade all share it. New York is seen whole, from 14 km.
 export const isNear = (id) => !!LIGHTS[id]?.near
 
 function volumeSettings(id) {
-  const { centre, span, step, grid, tower, roof = 510 } = LIGHTS[id]
+  const { centre, span, step, grid, tower, roof = 510, relief } = LIGHTS[id]
+  const points = tower && (tower.points ?? tower.heights.map((h) => [tower.at[0], h, tower.at[1]]))
   return `
     #define FIELD_CENTRE vec2(${centre[0]}.0, ${centre[1]}.0)
     #define FIELD_SIZE ${span}.0
     #define FIELD_STEP ${step.toFixed(1)}
     #define ROOF_SCALE ${roof.toFixed(1)}
     ${grid ? '#define GRID_WALLS' : ''}
+    #define SHADOW_EDGE ${f(LIGHTS[id].near?.edge ?? 120)}
+    ${relief ? `#define RELIEF_LAND ${relief.toFixed(1)}` : ''}
     ${!tower ? '' : `
       #define TOWER
       ${tower.hollow ? `#define TOWER_HOLLOW ${tower.hollow.toFixed(1)}` : ''}
       ${tower.glow ? '#define TOWER_TINT' : ''}
-      const vec3 TOWER_AT[4] = vec3[4](${tower.heights.map((h) => `vec3(${[tower.at[0], h, tower.at[1]].map(f).join(', ')})`).join(', ')});
+      const vec3 TOWER_AT[4] = vec3[4](${points.map((p) => `vec3(${p.map(f).join(', ')})`).join(', ')});
       const vec4 TOWER_I = vec4(${tower.power.map(f).join(', ')});
       const vec4 TOWER_R = vec4(${tower.size.map(f).join(', ')});`}
   `
@@ -299,6 +352,7 @@ export const lightUniforms = {
   uVolSky: { value: null },
   uVolSun: { value: null },
   uVolLamp: { value: null },
+  uLand: { value: null }, // the height texture, whose second channel is the land (Sydney)
   uVolTower: { value: null }, // how much of each of the lit tower's four sources is seen
   uTowerOn: { value: 0 },
   uTowerTint: { value: new THREE.Vector3(1, 1, 1) }, // that night's colour (Tokyo)
@@ -341,7 +395,9 @@ export class WideShadow {
     this.scene = new THREE.Scene()
     this.material = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide })
     for (const m of meshes) {
-      const copy = m.isInstancedMesh ? new THREE.InstancedMesh(m.geometry, this.material, m.count) : new THREE.Mesh(m.geometry, this.material)
+      // (Land casts from the slopes turned away from the sun, as three draws it into its own map: no acne on the rest.)
+      const material = m.userData.land ? (this.land ??= new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.BackSide })) : this.material
+      const copy = m.isInstancedMesh ? new THREE.InstancedMesh(m.geometry, material, m.count) : new THREE.Mesh(m.geometry, material)
       if (m.isInstancedMesh) copy.instanceMatrix = m.instanceMatrix
       copy.frustumCulled = false
       copy.matrixAutoUpdate = false
@@ -383,6 +439,7 @@ export class WideShadow {
     this.target.depthTexture.dispose()
     this.target.dispose()
     this.material.dispose()
+    this.land?.dispose()
     lightUniforms.uWideMap.value = null
   }
 }
@@ -451,6 +508,13 @@ const BAKE_FRAG = /* glsl */ `
     #endif
     return ROOF_SCALE * textureLod(uHeights, xz / ${REACH}.0 + 0.5, 0.0).r;
   }
+  float land(vec2 xz) {
+    #ifdef RELIEF_LAND
+      return RELIEF_LAND * textureLod(uHeights, xz / ${REACH}.0 + 0.5, 0.0).g;
+    #else
+      return 0.0;
+    #endif
+  }
   float lit(vec3 p) {
     #ifdef GRID_WALLS
       vec4 c = uNearMatrix * vec4(p, 1.0);
@@ -483,6 +547,9 @@ const BAKE_FRAG = /* glsl */ `
   void main() {
     vec2 xz = (vUv - 0.5) * FIELD_SIZE + FIELD_CENTRE;
     float y = uY + 2.0;
+    #ifdef RELIEF_LAND
+      y += land(xz);
+    #endif
     // A cell inside a building borrows the nearest open air: its value is only read from outside.
     vec2 at = xz;
     if (roof(xz) > y) {
@@ -529,7 +596,15 @@ const BAKE_FRAG = /* glsl */ `
         if (dist > ground) break;
         q = o + d * dist;
         h = roof(q.xz);
-        if (h > q.y) { hit = 1.0; break; }
+        if (h > q.y) {
+          hit = 1.0;
+          #ifdef RELIEF_LAND
+            // Bare hillside, not a wall. (Roofs are kept to two metres.)
+            float g = land(q.xz);
+            if (g > q.y && h < g + 2.5) { hit = 2.0; q.y = g; }
+          #endif
+          break;
+        }
         dist *= 1.4;
       }
       float v = 0.0;
@@ -666,6 +741,14 @@ export class LightVolume {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// The land under a point, for a city on hills. (Guarded: a city's lamps read it before the light does.)
+export const LAND_GLSL = (relief) => `
+  #ifndef LAND
+  #define LAND
+  uniform sampler2D uLand;
+  float nyUp(vec3 p) { return p.y - ${(relief ?? 0).toFixed(1)} * textureLod(uLand, p.xz / ${REACH}.0 + 0.5, 0.0).g; }
+  #endif`
+
 // What the materials read. `nyP` is the shaded point (model metres) and `nyN` its facing, set by each material.
 
 export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
@@ -707,7 +790,7 @@ export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
     vec2 e = min(c.xy, 1.0 - c.xy) * fit.xy;
     // (Beyond the map's depth a comparison always fails: under a low sun that is kilometres of country, and it is
     // not in shade.)
-    inside = smoothstep(0.0, 120.0, min(min(e.x, e.y), (1.0 - c.z) * fit.z));
+    inside = smoothstep(0.0, SHADOW_EDGE, min(min(e.x, e.y), (1.0 - c.z) * fit.z));
     if (inside <= 0.0) return 1.0;
     #ifdef GRID_WALLS
       c.z -= 0.35 / fit.z;
@@ -730,6 +813,10 @@ export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
     if (uSunIll.r < 1e-4) return 1.0;
     if (dot(nyN, uSunDirW) < -0.03) return nyLit = 0.0;
     float phi = interleavedGradientNoise(gl_FragCoord.xy) * PI2;
+    #ifdef SHADOW_SPIN
+      // Turned every frame, so that the frames average the edge: on glitter a fixed pattern shows as dark grains.
+      phi += SHADOW_SPIN * 2.39996;
+    #endif
     float inside;
     float s = nyMap(near, uNearMatrix, uNearFit, nyP, nyN, phi, inside);
     if (inside < 1.0) {
@@ -744,13 +831,19 @@ export const lightGLSL = (id) => volumeSettings(id) + /* glsl */ `
   // Held to a brightness, its colour kept.
   vec3 nyHold(vec3 c, float most) { return c * min(1.0, most / max(max(c.r, c.g), max(c.b, 1e-6))); }
 
+  // Height over the ground it stands on.
+  #ifdef RELIEF_LAND
+    ${LAND_GLSL(LIGHTS[id].relief)}
+  #else
+    #define nyUp(p) (p).y
+  #endif
   // The volume, read a few metres off the surface so a wall does not see its own inside.
   float nyInside(vec3 p) {
     vec2 d = FIELD_SIZE * 0.5 - 40.0 - abs(p.xz - FIELD_CENTRE);
     return smoothstep(0.0, 200.0, min(d.x, d.y));
   }
   vec3 nyVolUv(vec3 p) {
-    return vec3((p.xz - FIELD_CENTRE) / FIELD_SIZE + 0.5, (clamp(log2(1.0 + max(p.y, 0.0) / 12.0) / ${TOP}, 0.0, 1.0) * ${LAYERS - 1}.0 + 0.5) / ${LAYERS}.0);
+    return vec3((p.xz - FIELD_CENTRE) / FIELD_SIZE + 0.5, (clamp(log2(1.0 + max(nyUp(p), 0.0) / 12.0) / ${TOP}, 0.0, 1.0) * ${LAYERS - 1}.0 + 0.5) / ${LAYERS}.0);
   }
   float nyFacing(vec4 c, vec3 n) { return max(0.0, PI * c.x + 2.0943951 * dot(c.yzw, n)); }
   // softIrradiance above.

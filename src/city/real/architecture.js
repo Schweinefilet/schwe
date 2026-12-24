@@ -91,6 +91,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
       if (shell) Object.assign(m, { side: THREE.DoubleSide, shadowSide: THREE.BackSide })
       m.userData.sun = { value: 1 }
       m.userData.landmark = landmark
+      m.userData.surface = shell
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uNight = plasterUniforms.uNight
         shader.uniforms.uSnow = plaster ? { value: 0 } : realUniforms.uSnow
@@ -157,7 +158,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
             }`,
           )
         custom?.shade(shader, shape, plaster)
-        if (shell) shellMaterial(shader, shell, plaster)
+        if (shell) shellMaterial(shader, shell, plaster, m.userData.shared)
       }
       m.customProgramCacheKey = () => custom ? custom.key + shape + plaster : shell ? 'shell-' + shell + plaster : (tokyo ? 'tokyo-' + plaster + '-' + landmark : tower ? 'ironwork' : 'architecture')
       const mesh = new THREE.InstancedMesh(geometry, m, batch.colours.length / 3)

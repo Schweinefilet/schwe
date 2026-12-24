@@ -1,11 +1,85 @@
 // Sydney's surfaces: the harbour city's facades, its sandstone and bush, and the harbour itself
 // (docs/sydney/rendering-research.md). The landmarks are geometry: opera.js, harbourBridge.js.
 import { FLEET } from './fleet.js'
+import { LAND_GLSL, LIGHTS } from './cityLight.js'
+import { SHELL_NIGHT } from './opera.js'
 
 const N = FLEET.length
 const list = (key) => `float[${N}](${FLEET.map((b) => b[key].toFixed(1)).join(',')})`
 
+// ---------------------------------------------------------------------------------------------------
+// Light after dark
+
+const f = (v) => v.toFixed(1)
+const { lamps: { x: X0, z: Z0, span: SPAN, deck: DECK }, relief } = LIGHTS.sydney
+// The lamps' pools (quays.js), in their own colours, counted from the ground they stand on. The parapet's lamps stand on
+// the podium, 12.5 m up. Alpha: the lamps along the bridge's deck, which light the deck and the steel round it.
+const light = /* glsl */ `
+  uniform sampler2D uPool;
+  ${LAND_GLSL(relief)}
+  vec4 lampField(vec2 q,float lod) {
+    vec4 t = textureLod(uPool,(q-vec2(${f(X0)},${f(Z0)}))/${f(SPAN)},lod);
+    return t*t*3.;
+  }
+  vec3 pool(vec3 p) {
+    vec4 t = lampField(p.xz,0.);
+    float up = nyUp(p);
+    if(up>12. && abs(p.x)<68. && abs(p.z)<112.) up -= 12.4;
+    return t.rgb*mix(1.15,0.6,smoothstep(0.5,2.5,up))*(1.-smoothstep(4.,12.,up))
+      + t.a*vec3(1.,0.7,0.42)*exp(-pow((p.y-${f(DECK[0])})/${f(DECK[1])},2.));
+  }
+  vec3 quayGlow(vec2 q) { return lampField(q,4.6).rgb*1.3; }
+`
+
+// The landmarks' own lamps. What stands beside them is lit by the light they throw: pool() and towerLight().
+const detail = (_, surface) => /* glsl */ `
+  vec3 lamp = vLamp;
+  ${surface ? `
+    vec3 face = inverseTransformDirection(normalize(vNormal),viewMatrix);
+    ${SHELL_NIGHT[surface]}
+    ${surface === 'podium' ? 'lamp *= 0.3;' : ''}` : `
+    // Paint that only stood in for the light of lamps near it gives way to that light; bulbs and windows keep theirs.
+    lamp *= mix(0.3,1.,smoothstep(0.22,0.4,max(lamp.r,max(lamp.g,lamp.b))));`}
+  totalEmissiveRadiance = uNight*lamp;`
+
+// Rain on paving at night: each lamp drawn out toward the lens in the film of water, broken by the joints and the asphalt.
+const wet = /* glsl */ `
+  if(uNight>0.004 && uWetness>0.02 && onTop>0.5 && water<0.5) {
+    vec2 q = vModel.xz;
+    vec2 fwd = normalize(vWorld.xz-cameraPosition.xz);
+    #ifdef NY_LITE
+    vec3 lamps = lampField(q+fwd*17.,1.).rgb*1.25;
+    #else
+    vec3 lamps = max(lampField(q+fwd*9.,0.).rgb,max(lampField(q+fwd*20.,0.).rgb,lampField(q+fwd*32.,0.).rgb*0.8));
+    #endif
+    float broken = vnoise(vec2(dot(q,fwd)/11.,dot(q,vec2(-fwd.y,fwd.x))/1.9));
+    totalEmissiveRadiance += uNight*uWetness*(1.-uSnow)*(1.-max(green,trees))*lamps*(0.03+0.42*broken*broken);
+  }
+`
+
 export const SYDNEY = {
+  light,
+  detail,
+  wet,
+  // The shore's lamps are drawn on the water as columns of their own (quays.js).
+  banks: '// (quays.js)\n',
+  // The sun's glitter is made of the few facets that lean just so, crest by crest, not of an even sheet. The crests are held
+  // to two pixels, and their mean to one.
+  glint: /* glsl */ `
+    if(waterF>0.5) {
+      vec2 q = vWorld.xz-uOrigin.xz;
+      vec2 fwd = normalize(vWorld.xz-cameraPosition.xz);
+      vec2 at = vec2(dot(q,vec2(-fwd.y,fwd.x)),dot(q,fwd));
+      float px = fwidth(at.y);
+      // (Their size doubles with distance; the two sizes either side are mixed, so that no line shows where it does.)
+      float fine = log2(max(1.,px*3./1.6));
+      float o = exp2(floor(fine));
+      float a = mix(vnoise(vec2(at.x/(3.1*o),at.y/(1.6*o)-uTime*0.55/o)),vnoise(vec2(at.x/(6.2*o),at.y/(3.2*o)-uTime*0.275/o)),fract(fine));
+      float b = vnoise(vec2(at.x/(7.*o)+17.,at.y/(4.3*o)+uTime*0.3/o));
+      float crest = a*b;
+      // (A high sun's glitter lies under the lens, wide and faint: too even to break up.)
+      reflectedLight.directSpecular *= mix(0.4+7.4*crest*crest,1.,max(smoothstep(3.,9.,o),smoothstep(0.4,0.75,uSunDirW.y)));
+    }`,
   select: 'fm = harbourFacade(pc,nWorld,vBake.y,vTop);',
   afterNight: '',
   relief: ['30.0', 32],
@@ -99,7 +173,7 @@ export const SYDNEY = {
     vec3 palCtxWall(float k,float h){return mix(vec3(0.3,0.23,0.18),vec3(0.62,0.6,0.54),k);}
     vec3 palStreetLamp(vec2 p){return quayStreet(p);}
     const float CTX_NIGHT = 0.87;
-    const vec3 WATER_BODY = vec3(0.0135,0.077,0.096);
+    const vec3 WATER_BODY = vec3(0.013,0.050,0.060);
     float palFetchWind(float speed){return min(speed,8.);}
     // The water line at the half-covered texel, one pixel wide, instead of four metres of blur.
     float shoreline(float g){float w=clamp(fwidth(g)*0.8,0.015,0.5);return smoothstep(0.5-w,0.5+w,g);}
@@ -131,7 +205,7 @@ export const SYDNEY = {
       float folded = 0.;
       for(int i=0;i<3;i++) {
         float f = i==0?0.17:i==1?0.43:1.05;
-        float keep = 1.-smoothstep(0.3,0.75,foot*f);
+        float keep = 1.-smoothstep(CHOP_CUT,foot*f);
         vec2 s = run*f*vec2(1.35,0.8)-uTime*vec2(0.34,0.05)*float(i+1);
         tilt += keep*(vec2(vnoise(s),vnoise(s.yx*1.13+19.+float(i)*5.))-0.5);
         folded += 1.-keep;
@@ -144,13 +218,15 @@ export const SYDNEY = {
       // Clear harbour over sand and weed: greener towards the shore, deep blue-green in the channel.
       float shoal = onTop*(1.-smoothstep(0.82,1.,textureLod(uGround,clamp(plinthUv,0.,1.),4.).g));
       float depthMottle = vnoise(q/210.+3.);
-      waterC *= mix(vec3(0.72,0.8,1.02),vec3(1.2,1.26,1.),smoothstep(0.2,0.8,depthMottle));
-      waterC = mix(waterC,vec3(0.016,0.07,0.066),0.55*shoal);
+      waterC *= mix(vec3(0.8,0.84,1.02),vec3(1.12,1.12,1.02),smoothstep(0.2,0.8,depthMottle));
+      waterC = mix(waterC,vec3(0.017,0.062,0.064),0.45*shoal);
       waterC *= mix(0.86,1.14,ruffled);
-      // Facets leaning to the lens show the body, those leaning away the sky.
+      // Seen low, the sea turns mostly the faces that lean to the lens: on average by the slopes' variance over the
+      // sight line's slope (Cox and Munk 1954). Those mirror the sky higher up, where it is darker and bluer, and mirror
+      // less of it.
       vec3 look = normalize(cameraPosition-vWorld);
-      waterC *= clamp(1.+4.2*dot(wvn.xz,look.xz),0.62,1.5);
-      waveRough *= mix(0.62,1.04,ruffled)*(0.85+0.12*folded)+0.3*uWetness;
+      wvn = normalize(wvn+vec3(look.x,0.,look.z)*(0.001+0.0017*min(uWindSpeed,8.))*(0.8+0.4*ruffled)/max(look.y,0.09));
+      waveRough *= mix(0.84,1.04,ruffled)*(0.85+0.12*folded)+0.3*uWetness;
       // The seawall's foot: wet, dark stone and no open sky.
       waterC *= mix(0.5,1.,smoothstep(0.55,0.98,groundMap.g));
       const float HALF[${N}] = ${list('half')};

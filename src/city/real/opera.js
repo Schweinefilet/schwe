@@ -251,13 +251,10 @@ const DAY = {
     float matte = max(stripe(chevron-0.06,0.12), 0.8*stripe(lid+0.06,0.12));
     diffuseColor.rgb *= mix(vec3(1.),vec3(0.885,0.855,0.79),matte)*(1.-0.2*mortar);
     diffuseColor.rgb *= 0.985+0.03*grainOf(vec2(lid,chevron));
-    // Shells stand close together at the springing: less sky, and the podium's warm light instead.
-    diffuseColor.rgb *= mix(vec3(0.79,0.7,0.62),vec3(1.),smoothstep(12.,25.,vShell.z));
     roughnessFactor = mix(0.24,0.68,max(matte,0.2));
   `,
   vault: `
     diffuseColor.rgb *= mix(0.58,1.08,stripe(vShell.x/1.25,0.66));
-    diffuseColor.rgb *= mix(0.62,1.,smoothstep(13.,34.,vShell.z));
   `,
   curtain: `
     float mullion = max(stripe(vShell.x/1.9+0.06,0.12), 0.75*stripe(vShell.y/5.2+0.03,0.06));
@@ -278,7 +275,7 @@ const DAY = {
     diffuseColor.rgb *= 1.-smoothstep(0.985,1.,wallN.y)*0.24*slabs;
   `,
 }
-const NIGHT = {
+export const SHELL_NIGHT = {
   // Floodlit from the abutment: strong over the base, again above the roadway, dying towards the parapet.
   granite: `
     float flood = 0.5*exp(-vPlace.y/17.)+0.78*smoothstep(52.,57.,vPlace.y)*exp(-(vPlace.y-56.)/15.);
@@ -311,19 +308,19 @@ const NIGHT = {
   `,
 }
 
-export function shellMaterial(shader, surface, plaster) {
+// `shared`: lit with the city (sharedDetail in materials.js), which adds the night itself (SYDNEY.detail in sydney.js).
+export function shellMaterial(shader, surface, plaster, shared) {
   const helpers = PATTERN + (surface === 'curtain' ? 'float mullionAt(vec2 p) { return max(stripe(p.x/1.9+0.06,0.12),0.75*stripe(p.y/5.2+0.03,0.06)); }\n' : '')
   shader.vertexShader = 'varying vec3 vShell;\nvarying vec3 vPlace;\n' + shader.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n vShell=vec3(uv,position.y); vPlace=position;')
   shader.fragmentShader = helpers + shader.fragmentShader.replace('#include <metalnessmap_fragment>', `
     #include <metalnessmap_fragment>
     ${plaster ? '' : `{${DAY[surface]}}`}
-  `).replace('totalEmissiveRadiance = uNight', `
+  `)
+  if (shared) return
+  shader.fragmentShader = shader.fragmentShader.replace('totalEmissiveRadiance = uNight', `
     vec3 face = inverseTransformDirection(normalize(vNormal),viewMatrix);
-    ${NIGHT[surface]}
-    ${surface === 'ceramic' && !plaster ? `
-    // Glazed tile: give back the sky's fill and the sun's sheen that matte paint goes without.
-    reflectedLight.indirectDiffuse *= 1.42;
-    reflectedLight.directSpecular *= 3.2;` : surface === 'ceramic' ? 'reflectedLight.indirectDiffuse *= vec3(1.46,1.35,1.22);' : ''}
+    ${SHELL_NIGHT[surface]}
+    ${surface === 'ceramic' ? 'reflectedLight.indirectDiffuse *= vec3(1.46,1.35,1.22);' : ''}
     totalEmissiveRadiance = uNight`)
 }

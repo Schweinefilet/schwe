@@ -1,6 +1,6 @@
 # Sydney from Farm Cove
 
-The [local gallery](../../review/sydney/index.html#photos) shows unmodified Wikimedia Commons thumbnails. Open a title for the file's history and full credit. No photograph is imported by the site or stored in Git. `node scripts/sydney-gallery.mjs --download` restores missing thumbnails. The numbers are only file names in `review/sydney/ref/`.
+The [local gallery](../../review/sydney/index.html#photos) shows unmodified Wikimedia Commons thumbnails. Open a title for the file's history and full credit. No photograph is imported by the site or stored in Git. `node scripts/sydney-gallery.mjs --download` restores missing thumbnails. The numbers are only file names in `review/sydney/ref/`; 21-0 and 21-1 came with the [light](lighting.md) and are in `review/sydney-light/ref/`.
 
 ## Photographs
 
@@ -32,6 +32,8 @@ The [local gallery](../../review/sydney/index.html#photos) shows unmodified Wiki
 | 19-1 | [Sydney (AU), Opera House -- 2019 -- 2152](https://commons.wikimedia.org/wiki/File:Sydney_%28AU%29,_Opera_House_--_2019_--_2152.jpg) | Dietmar Rabich | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | Warm side light: sunlit and shaded halves of each shell |
 | 20-0 | [AUS Sydney, Woollahra, Sydney Harbour 001](https://commons.wikimedia.org/wiki/File:AUS_Sydney,_Woollahra,_Sydney_Harbour_001.jpg) | -wuppertaler | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | Wind lanes and short chop under broken cloud |
 | 20-1 | [AUS Sydney, Woollahra, Sydney Harbour 002](https://commons.wikimedia.org/wiki/File:AUS_Sydney,_Woollahra,_Sydney_Harbour_002.jpg) | -wuppertaler | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) | Grey water and a low, distant skyline |
+| 21-0 | [A rainy Sydney Saturday-21 (8691004764)](https://commons.wikimedia.org/wiki/File:A_rainy_Sydney_Saturday-21_%288691004764%29.jpg) | Sheba_Also 43,000 photos | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) | The harbour and shells under a rain sky |
+| 21-1 | [Sydney in Rain - panoramio](https://commons.wikimedia.org/wiki/File:Sydney_in_Rain_-_panoramio.jpg) | Erin Khoo | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0) | Dark grey-green water and dull tile in rain |
 
 The set has no photograph of rain from this height, and none is claimed. Rain follows the shared weather renderer and the grey light of 20-0 and 20-1. Snow does not belong to the harbour's climate. The snow picture only shows that the renderer answers every weather code.
 

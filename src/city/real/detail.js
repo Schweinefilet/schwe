@@ -11,7 +11,7 @@ import { eiffel } from './eiffel.js'
 import { workshop, roofscape } from './architecture.js'
 import { westminster, thames } from './westminster.js'
 import * as THREE from 'three'
-import { isNear } from './cityLight.js'
+import { LIGHTS, isNear } from './cityLight.js'
 import { framing } from './camera.js'
 
 // A small local height field for glass reflections, built from the loaded mesh. The
@@ -179,7 +179,7 @@ function canopy(cover, ground, city, lite) {
         width,
         depth: width * (0.75 + rand() * 0.5),
         height: width * (0.72 + rand() * 0.55),
-        shade: city.id === 'sydney' ? [0x395733,0x2c4a36,0x536534,0x344c29][Math.floor(rand()*4)] : rand() > 0.68 ? 0x50482d : 0x31422b,
+        shade: city.id === 'sydney' ? [0x414f2f,0x35442d,0x545f37,0x3a4829][Math.floor(rand()*4)] : rand() > 0.68 ? 0x50482d : 0x31422b,
       })
     }
   }
@@ -248,8 +248,47 @@ function instances(geometry, items, leaves = false) {
   return mesh
 }
 
+// The same field for a city on hills: the roofs and the land together, then the land by itself (LIGHTS' relief). The Opera
+// House's podium and shells and the bridge's pylons, which the city's mesh leaves out, stand in it as solids; the deck, 50 m
+// over open water, does not.
+export function landField(texture, height, relief, solids) {
+  const roofs = texture.image.data
+  const data = new Uint8Array(SIZE * SIZE * 2)
+  const metres = (i) => (i + 0.5 - SIZE / 2) * CELL
+  for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) {
+    const p = j * SIZE + i
+    const h = height(metres(i), metres(j))
+    data[p * 2] = Math.max(roofs[p], Math.round(h / 2))
+    data[p * 2 + 1] = Math.min(255, Math.round((h * 255) / relief))
+  }
+  const raise = (x, z, y) => {
+    const i = Math.floor(x / CELL + SIZE / 2)
+    const j = Math.floor(z / CELL + SIZE / 2)
+    const p = (j * SIZE + i) * 2
+    data[p] = Math.max(data[p], Math.round(y / 2))
+  }
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), q = new THREE.Vector3()
+  for (const { attributes: { position }, index } of solids) {
+    const n = index ? index.count : position.count
+    const at = (v, k) => v.fromBufferAttribute(position, index ? index.getX(k) : k)
+    for (let k = 0; k < n; k += 3) {
+      at(a, k); at(b, k + 1); at(c, k + 2)
+      const steps = Math.ceil(Math.max(a.distanceTo(b), a.distanceTo(c), b.distanceTo(c)) / (CELL / 2))
+      for (let u = 0; u <= steps; u++) for (let v = 0; v <= steps - u; v++) {
+        q.copy(a).multiplyScalar(1 - (u + v) / steps).addScaledVector(b, u / steps).addScaledVector(c, v / steps)
+        raise(q.x, q.z, q.y)
+      }
+    }
+  }
+  texture.dispose()
+  const out = new THREE.DataTexture(data, SIZE, SIZE, THREE.RGFormat)
+  out.magFilter = out.minFilter = THREE.LinearFilter
+  out.needsUpdate = true
+  return out
+}
+
 export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {}, height = null) {
-  const { texture, fittings, ridges } = roofField(mesh, city.id)
+  let { texture, fittings, ridges } = roofField(mesh, city.id)
   const group = new THREE.Group()
   const tall = []
   group.position.set(...city.offset)
@@ -275,7 +314,12 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     const kit = workshop()
     opera(kit, lite)
     harbourBridge(kit, lite)
+    const from = group.children.length
     kit.build(group)
+    const landmarks = group.children.slice(from)
+    tall.push(...landmarks)
+    const solid = ['ceramic', 'podium', 'granite']
+    texture = landField(texture, height, LIGHTS.sydney.relief, landmarks.filter((m) => solid.includes(m.geometry.userData.surface)).map((m) => m.geometry))
   }
   if (city.id === 'tokyo') {
     const kit = workshop({ tokyo: true, landmark: true })
@@ -357,6 +401,7 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     trees.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
   }
   group.add(instances(new THREE.IcosahedronGeometry(0.5, lite ? 0 : 1), trees, leaves))
+  const update = city.id === 'sydney' ? harbourLife(group) : null
   if (isNear(city.id)) for (const { material } of group.children) sharedDetail(material, city, lite)
-  return { group, tall, texture, update: city.id === 'sydney' ? harbourLife(group) : null }
+  return { group, tall, texture, update }
 }

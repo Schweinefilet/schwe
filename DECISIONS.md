@@ -859,3 +859,16 @@ dimming have not moved. The lamps drawn as points also bake one coloured map of 
 
 Tokyo keeps its cirrus, now lit by the computed sky and sun. With the sun high, the sky's hue and its pale horizon are fitted to a
 photograph, because the computed one was a dull slate. In fog Skytree stays a faint shape, though at the reading's visibility it would be gone.
+
+## 2026-12-24 — Sydney takes the shared light, and the shells and quay lamps light the harbour's edge
+
+The [lighting study](docs/sydney/lighting.md) has the causes, measurements, rejected attempts and limits. Sydney has an entry in
+`LIGHTS`, so only Mecca keeps the older path. What the shared code still assumed about Tokyo (its sky, its lamp map, flat ground, the margin
+between shadow maps) is now a setting. The other five cities and the plaster studio are unchanged.
+
+The harbour is a grey-green body under the real sky, and its reflections are spread by the slopes of the waves. The floodlit shells are
+four wide sources. The lamps drawn on the quays, the podium and the bridge bake one map of the light under them, and those near the water draw
+their own columns on it. The multipliers these replace are gone, and the shells still carry no projections.
+
+The noon hue and the height of the evening glow are fitted to photographs. In fog the arch stays a pale shape, though at the reading's visibility it
+would be gone. At 1080p the waves are kept shallow so that they leave no dark grains; phones keep them steeper.

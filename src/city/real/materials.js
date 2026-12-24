@@ -611,6 +611,17 @@ const groundHeader = (city) => /* glsl */ `
     return a * a * 400.0 * ctxWeight(uv);
   }
 
+  ${LIGHTS[city]?.smear ? `// The share of a wave one pixel may take before it fades. A phone's pixels are coarser and seen from closer
+  // over the water, so there the waves are kept longer, or the foreground goes smooth.
+  #ifdef NY_LITE
+    #define WAVE_SHARE 0.11
+    #define WAVE_CUT 0.25, 0.5
+    #define CHOP_CUT 0.3, 0.7
+  #else
+    #define WAVE_SHARE ${LIGHTS[city].waves}
+    #define WAVE_CUT 0.12, 0.32
+    #define CHOP_CUT 0.12, 0.34
+  #endif` : ''}
   // Wind waves: a few directional octaves round the wind's heading, deep-water dispersion
   // (omega^2 = g k; Tessendorf, "Simulating Ocean Water", 2001). Their slopes take the part of the
   // Cox-Munk slope variance (0.003 + 0.00512 U, U in m/s at 12.5 m; Cox and Munk 1954) that the pixel
@@ -630,9 +641,9 @@ const groundHeader = (city) => /* glsl */ `
       float ang = (hash21(vec2(fi, 3.0)) - 0.5) * 1.3;
       vec2 dir = vec2(cos(ang) * uWind.x - sin(ang) * uWind.y, sin(ang) * uWind.x + cos(ang) * uWind.y);
       float w = sqrt(9.81 * k);
-      float slope = sqrt(variance * ${isNear(city) ? LIGHTS[city].waves : '0.10'} / 6.0) * 1.414;
-      // Fades out when the wave is under two pixels long.
-      float keep = 1.0 - smoothstep(0.25, 0.5, px / lambda);
+      float slope = sqrt(variance * ${LIGHTS[city]?.smear ? 'WAVE_SHARE' : isNear(city) ? LIGHTS[city].waves : '0.10'} / 6.0) * 1.414;
+      // Fades out when the wave is under two pixels long (three to eight over open water, where thinner troughs read as dark grains).
+      float keep = 1.0 - smoothstep(${LIGHTS[city]?.smear ? 'WAVE_CUT' : '0.25, 0.5'}, px / lambda);
       float ph = k * dot(dir, xz) - w * t + hash21(vec2(fi, 9.0)) * 6.2831853;
       g += dir * slope * keep * cos(ph);
       resolved += slope * slope * 0.5 * keep;
@@ -864,7 +875,7 @@ const groundApply = (city) => /* glsl */ `
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
   ${isNear(city) ? 'nyP = onTop > 0.5 ? vWorld - uOrigin : vec3(ctxHit.x, ctxHitY, ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
   ${city === 'new-york' ? 'nyP = onTop > 0.5 ? vWorld : vec3(ctxHit.x, ctxHitY, ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
-  ${isNear(city) ? `
+  ${isNear(city) && !CITY_GLSL[city].banks ? `
   if (water > 0.1 && uNight>0.004) {
     vec3 ray = reflect(normalize(vWorld - cameraPosition), wvn);
     vec3 ring = ${CITY_GLSL[city].mirror}(vWorld-uOrigin, ray) * (1.0-0.83*uSsr);
@@ -896,6 +907,7 @@ const groundApply = (city) => /* glsl */ `
   // Shoreline lights are absent from the buildings-only reflection buffer.
   // Follow the view direction to the opposite bank in the mapped water mask.
   // Ripple slopes split long warm reflections into highlights, including on lite.
+  ${CITY_GLSL[city].banks ?? `
   if (water > 0.1 && uNight > 0.004) {
     vec2 forward = normalize(vWorld.xz - cameraPosition.xz);
     vec2 right = vec2(-forward.y, forward.x);
@@ -909,17 +921,10 @@ const groundApply = (city) => /* glsl */ `
     }
     float ripple = dot(wvn.xz, right);
     float stripe = vnoise(vec2(dot(vWorld.xz - uOrigin.xz, right) / 10.0 + ripple * 14.0, dot(vWorld.xz${isNear(city) ? ' - uOrigin.xz' : ''}, forward) / 96.0));
-    float sparkle = pow(stripe, 5.0) * (0.35 + 0.65 * grain);${city === 'sydney' ? `
-    // Seen from closer and higher than the rivers are: each lamp's path is broken crosswise by the chop, and
-    // the dark stretches of the gardens' wall leave none.
-    vec2 path = vec2(dot(vWorld.xz - uOrigin.xz, right), dot(vWorld.xz - uOrigin.xz, forward));
-    float column = smoothstep(0.5, 0.8, vnoise(vec2(path.x / 15.0 + ripple * 9.0, path.y / 420.0)));
-    float crest = smoothstep(0.5, 0.82, vnoise(vec2(path.x / 9.0, path.y / 2.6 + uTime * 0.5) + ripple * 12.0));
-    sparkle = 0.42 * column * crest;
-    bank *= 0.8;` : ''}
+    float sparkle = pow(stripe, 5.0) * (0.35 + 0.65 * grain);
     vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
     totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
-  }
+  }`}
   ${city === 'sydney' ? SYDNEY.reflection : city === 'new-york' || city === 'tokyo' ? '' : `
   // The silhouette of each illuminated span breaks into individual streaks.
   // Use the bridge axis in local space, including when SSR is disabled.
@@ -977,7 +982,7 @@ const groundApply = (city) => /* glsl */ `
 // reflection far up or down and hardly sideways (2 sigma against 2 sigma sin 8 degrees): each lit window becomes a
 // long upright streak, cut into dashes by crests that lie across the view (Minnaert, "The Nature of Light and
 // Colour in the Open Air", on glitter paths). Two crests a pixel, the same from frame to frame but for their drift.
-const WATER_STREAKS = /* glsl */ `
+const WATER_STREAKS = (smear) => /* glsl */ `
     vec3 R2 = R;
     if (waterF > 0.5 && uNight > 0.01) {
       vec2 fwd = normalize(vWorld.xz - cameraPosition.xz);
@@ -989,16 +994,21 @@ const WATER_STREAKS = /* glsl */ `
       #endif
       // Never finer than two pixels, or the far reaches of the river sparkle as the view drifts.
       float px = fwidth(at.y);
-      float o1 = exp2(ceil(log2(max(1.0, px * 2.0 / 7.0))));
-      float o2 = exp2(ceil(log2(max(1.0, px * 2.0 / 5.0))));
-      float s1 = vnoise(vec2(at.x / (13.0 * o1), at.y / (7.0 * o1) - uTime * 0.35 / o1));
-      float s2 = vnoise(vec2(at.x / (9.0 * o2) + 31.0, at.y / (5.0 * o2) + uTime * 0.28 / o2));
+      float o1 = exp2(ceil(log2(max(1.0, px * 2.0 / ${smear ? '3.4' : '7.0'}))));
+      float o2 = exp2(ceil(log2(max(1.0, px * 2.0 / ${smear ? '2.3' : '5.0'}))));
+      float s1 = vnoise(vec2(at.x / (13.0 * o1), at.y / (${smear ? '3.4' : '7.0'} * o1) - uTime * 0.35 / o1));
+      float s2 = vnoise(vec2(at.x / (9.0 * o2) + 31.0, at.y / (${smear ? '2.3' : '5.0'} * o2) + uTime * 0.28 / o2));
       s1 = mix(0.5, s1, 1.0 / o1);
       s2 = mix(0.5, s2, 1.0 / o2);
       float s3 = vnoise(vec2(at.x / 17.0 + 7.0, at.y / 23.0 + uTime * 0.1)) - 0.5;
       float amp = clamp(uWindSpeed * 0.04, 0.07, 0.2);
       vec3 n1 = normalize(vec3(fwd.x, 0.0, fwd.y) * (s1 - 0.62) * amp + vec3(side.x, 0.0, side.y) * s3 * 0.05 + vec3(0.0, 1.0, 0.0));
       vec3 n2 = normalize(vec3(fwd.x, 0.0, fwd.y) * (s2 - 0.5) * amp * 1.9 - vec3(side.x, 0.0, side.y) * s3 * 0.05 + vec3(0.0, 1.0, 0.0));
+      ${smear ? `
+      // The ripples too small to draw soften the patches those two crests make.
+      vec3 fine = vec3(fwd.x, 0.0, fwd.y) * (xi.x + xi.y - 1.0) * ${smear[0]} + vec3(side.x, 0.0, side.y) * (xi.x - xi.y) * ${smear[1]};
+      n1 = normalize(n1 + fine);
+      n2 = normalize(n2 + fine);` : ''}
       #ifdef GRID_WALLS
       R = reflect(-Vv, normalize((viewMatrix * vec4(n1, 0.0)).xyz));
       #else
@@ -1026,9 +1036,9 @@ const groundSsr = (city) => /* glsl */ `
       vec3 up = (viewMatrix * vec4(0.0,1.0,0.0,0.0)).xyz;
       vec2 away = normalize(vWorld.xz - cameraPosition.xz);
       vec3 along = (viewMatrix * vec4(away.x,0.0,away.y,0.0)).xyz;
-      R = reflect(-Vv, normalize(mix(up, normal, 0.3) + along * (xi.x + xi.y - 1.0) * 0.045));
+      R = reflect(-Vv, normalize(mix(up, normal, 0.3) + along * (xi.x + xi.y - 1.0) * ${LIGHTS[city].smear ? `${LIGHTS[city].smear[0]} + normalize(cross(up, along)) * (xi.x - xi.y) * ${LIGHTS[city].smear[1]}` : '0.045'}));
     }` : ''}
-    ${LIGHTS[city] ? WATER_STREAKS : ''}
+    ${LIGHTS[city] ? WATER_STREAKS(LIGHTS[city].smear) : ''}
     vec4 hit = ssr(Pv, R, hash21(gl_FragCoord.xy * 0.71 + uFrame * 3.1));
     // Night highlights are narrow. Give the resolved waves a second, less
     // scattered ray so the bright windows leave broken streaks along the shore.
@@ -1042,12 +1052,13 @@ const groundSsr = (city) => /* glsl */ `
 
 // The spectral cities' ground uses the map's own occlusion (finer than the volume) on the sky's light alone, and the light
 // the sunlit walls throw down into the streets.
-const GROUND_LIGHT = /* glsl */ `
+const GROUND_LIGHT = (city) => /* glsl */ `
   float nySeen = mix(ctxAo, mix(mix(0.16, 1.0, groundMap.r), 1.0, waterF), onTop);
   vec3 nyBounced = BRDF_Lambert(material.diffuseContribution) * nyBounce(nyP, nyN) * (1.0 - waterF);
   {
     float sunVis = cloudShadow(vWorld) * mix(1.0, ctxShade, onTop < 0.5 ? 1.0 : 0.0);
     reflectedLight.directDiffuse *= sunVis;
+    ${CITY_GLSL[city].glint ?? ''}
     reflectedLight.directSpecular = nyHold(reflectedLight.directSpecular * sunVis, uSpecMax);
     reflectedLight.indirectDiffuse = nyShade(reflectedLight.indirectDiffuse, BRDF_Lambert(material.diffuseContribution), nyN, nyLit * sunVis) * nySeen + nyBounced;
     reflectedLight.indirectSpecular *= mix(nySeen, 1.0, waterF);
@@ -1079,7 +1090,7 @@ export function realGroundMaterial(ground, cover, context, { id, halfLength, hal
     header: groundHeader(id),
     emissive: groundApply(id),
     ao: LIGHTS[id] ? '1.0' : 'mix(1.0, mix(0.34, 1.0, groundMap.r), onTop * (1.0 - waterF))',
-    post: LIGHTS[id] ? GROUND_LIGHT : /* glsl */ `
+    post: LIGHTS[id] ? GROUND_LIGHT(id) : /* glsl */ `
       {
         float sunVis = cloudShadow(vWorld) * mix(1.0, ctxShade, onTop < 0.5 ? 1.0 : 0.0);
         reflectedLight.directDiffuse *= sunVis;
@@ -1092,7 +1103,7 @@ export function realGroundMaterial(ground, cover, context, { id, halfLength, hal
       if (LIGHTS[id]) {
         relight(shader, id)
         if (isNear(id)) contactShade(shader, id)
-        shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${lightGLSL(id)}`)
+        shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${LIGHTS[id].smear ? '#define SHADOW_SPIN uFrame\n' : ''}${lightGLSL(id)}`)
       }
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', groundSsr(id))
     },
@@ -1165,16 +1176,19 @@ export function sharedDetail(m, city, lite) {
   m.userData.shared = true
   const compile = m.onBeforeCompile
   const key = m.customProgramCacheKey()
-  m.customProgramCacheKey = () => city.id + '-' + key
+  m.customProgramCacheKey = () => city.id + (m.userData.moves ? '-moves-' : '-') + key
   if (lite) m.defines = { ...m.defines, NY_LITE: '' }
   m.onBeforeCompile = (shader) => {
     compile(shader)
     const architecture = !!shader.uniforms.uDay
     // The lit tower itself, which its own light must not light again.
-    const tower = !!shader.uniforms.uPower || !!m.userData.landmark
+    const { surface } = m.userData
+    const tower = !!shader.uniforms.uPower || !!m.userData.landmark || ['ceramic', 'vault', 'curtain'].includes(surface)
     Object.assign(shader.uniforms, realUniforms, plasterUniforms, { uOrigin: { value: new THREE.Vector3(...city.offset) } })
-    shader.vertexShader = 'varying vec3 vPiece;\n' + shader.vertexShader.replace('#include <project_vertex>', `
-      vPiece = ${m.userData.placed ? 'transformed' : '(instanceMatrix * vec4(transformed, 1.0)).xyz'};
+    shader.vertexShader = `varying vec3 vPiece;\n${m.userData.moves ? 'uniform vec3 uOrigin;\n' : ''}` + shader.vertexShader.replace('#include <project_vertex>', `
+      vPiece = ${m.userData.placed ? 'transformed' : '(instanceMatrix * vec4(transformed, 1.0)).xyz'};${m.userData.moves ? `
+      // A vessel is moved by its mesh, not by its instance: light it where it is.
+      vPiece = mat3(modelMatrix) * vPiece + (modelMatrix[3].xyz - uOrigin);` : ''}
       #include <project_vertex>`)
     shader.fragmentShader = `
       varying vec3 vPiece;
@@ -1212,7 +1226,7 @@ export function sharedDetail(m, city, lite) {
         reflectedLight.indirectDiffuse = nyShade(reflectedLight.indirectDiffuse, BRDF_Lambert(material.diffuseContribution), nyN, nyLit * sunVis) * nySeen + nyBounced;`)
     if (architecture) shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
       #include <aomap_fragment>
-      ${CITY_GLSL[city.id].detail(tower)}`)
+      ${CITY_GLSL[city.id].detail(tower, surface)}`)
     relight(shader, city.id)
     contactShade(shader, city.id, tower)
   }
@@ -1233,7 +1247,7 @@ function contactShade(shader, city, lit = false) {
       outgoingLight += uNight*spill;${LIGHTS[city].tower && !lit ? `
       vec3 fromTower = towerLight(nyP, nyN) * diffuseColor.rgb / PI;
       #ifdef PHOTO_GROUND
-        fromTower *= 1.0-waterF;
+        fromTower *= ${LIGHTS[city].tower.water ? '1.0' : '1.0-waterF'};
       #endif
       outgoingLight += fromTower;` : ''}
     }
