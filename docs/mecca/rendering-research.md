@@ -102,23 +102,17 @@ arches, domes, shafts and the crescent, built once at load.
   and string courses along their real walls, stopped at the true foundation on sloping ground.
 - **Rock** (`palLand`): slopes and high ground turn from sand to banded rock, charcoal to muted ochre, whose strata
   follow the relief with a perturbed normal. No mountain is invented: every ridge is the surface model's.
-- **Grade**: ACES, exposure 1.13 (day 1.11), saturation 1.01, contrast 1.04, a slight warm balance, and a denser
-  aerosol (`air`) than the coastal cities, so that the far ridges pale out without turning orange.
+- **Grade**: ACES, saturation 1.01, contrast 1.04. Exposure and haze are in the [lighting study](lighting.md).
 
 ## Light
 
-The sun is SunCalc's for Mecca at the moment; the sky, tables and environment are redrawn only when it or the weather
-moves, the shadow map only when the sun moves.
+Replaced on 24 December 2026. Mecca now takes the light the other five photographs share, and the
+[lighting study](lighting.md) has the method, settings, measurements and limits. Gone since this page was first written: the raised
+reflection of the valley floor (0.27), the glow painted on the court and galleries, and the separate exposures and night-sky multiplier. Bloom
+is now a setting, and Mecca's is 1.3%.
 
-- **The valley's reflection.** Every city's sky cube takes a ground below the horizon of albedo 0.12. Mecca's floor
-  is marble, limestone podiums and sand: it takes 0.27/0.23/0.18. The shaded faces of the hotels, which this view
-  always sees at noon, lift from near-black to warm grey. The other cities' looks are unchanged.
-- **Night.** The court is lit by its floodlights and glows (an emissive term, brighter towards the galleries,
-  that dims a little when wet); the Kaaba stays dark in it. The arcades are lit from their own lamps under every arch and
-  along the balustrade. Minaret lanterns are green; the clock face is green with white markers and the crown gilt.
-  Hotel windows are warm, sparse and per-room (nightKit), roads amber, and the valley's lamps scatter into the air
-  (`skyglow` 1.9/2.7/4.6) so the ridges stand dark against a lit sky.
-- **Bloom** is the shared pipeline's, unchanged; nothing in Mecca is pushed above it to make a glow.
+The sun is still SunCalc's for Mecca at the moment. The sky, its tables, the environment and the light volume are redrawn only when the sun or the
+weather moves, and the shadow maps only when the sun moves.
 
 ## Weather
 
@@ -156,6 +150,8 @@ Apple M5 (ANGLE Metal, hardware, not software rendering), 5 s per view after 3 s
 | Lite, night rain | 5.5 | 6.2 | 6.5 | 46 | 845,093 | 1686 × 948 |
 | Studio, noon | 2.6 | 3.1 | 3.5 | 30 | 607,059 | 1920 × 1080 |
 | Studio, night | 3.0 | 3.6 | 4.0 | 30 | 607,059 | 1920 × 1080 |
+
+These figures are from before the shared light. Those since are in the [lighting study](lighting.md#measurements).
 
 On the same machine the other photographs take 12.7–21.2 ms (New York 12.9, London 15.0, Paris 18.2, Tokyo 16.1,
 Sydney 18.5 at noon). Mecca is cheaper because the precinct and the tower are one instanced set and the surroundings

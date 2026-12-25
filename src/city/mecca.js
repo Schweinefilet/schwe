@@ -46,6 +46,12 @@ export const MECCA_NIGHT = {
       #ifndef PHOTO_GROUND
       if(length(p)<111.) return vec3(.36,.34,.29);
       #endif
+      #ifdef PHOTO_GROUND
+        // Near the lens the lamps' light is thrown on whatever stands by them (haram.js in real/): only the bulbs are drawn.
+        vec2 far=abs(p-vec2(0.,508.));
+        float mapped=1.-smoothstep(1280.,1370.,max(far.x,far.y));
+        return valleyLamp(p)*mainRoad*mix(.028+.24*exp(-dot(off,off)*26.),.3*exp(-dot(off,off)*170.),mapped);
+      #endif
       return valleyLamp(p)*mainRoad*(.028+.24*exp(-dot(off,off)*26.));
     }
   `,

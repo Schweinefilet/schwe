@@ -66,7 +66,7 @@ export const SYDNEY = {
   // The sun's glitter is made of the few facets that lean just so, crest by crest, not of an even sheet. The crests are held
   // to two pixels, and their mean to one.
   glint: /* glsl */ `
-    if(waterF>0.5) {
+    if(waterF>0.5 && uSunIll.r>1e-4) {
       vec2 q = vWorld.xz-uOrigin.xz;
       vec2 fwd = normalize(vWorld.xz-cameraPosition.xz);
       vec2 at = vec2(dot(q,vec2(-fwd.y,fwd.x)),dot(q,fwd));

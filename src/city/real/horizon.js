@@ -29,6 +29,11 @@ export const HORIZON = /* glsl */ `
     float t = min(dot(uHaloAt.xy-eye.xz,ray.xz)/flat2, depth);
     if (t <= 0.0) return vec3(0.0);
     vec3 p = eye+ray*t;
+    #ifdef HALO_ORB
+      // (Mecca's clock is one bright thing high in the air, not a lit shaft.)
+      float orb = distance(p,vec3(uHaloAt.x,uHaloAt.z,uHaloAt.y));
+      return uHalo*uHaloAt.w*(26.0/(orb+26.0))*exp(-orb/230.0)*uIncident;
+    #endif
     float away = length(vec2(distance(p.xz,uHaloAt.xy), max(0.0,p.y-uHaloAt.z)));
     // Brightest by the projectors: the foot and the two decks.
     float lit = 0.45+0.9*exp(-p.y/90.0)+0.8*exp(-pow((p.y-370.0)/55.0,2.0))+0.7*exp(-pow((p.y-470.0)/40.0,2.0));
@@ -139,7 +144,7 @@ export const HORIZON = /* glsl */ `
       // retaining the computed brightness and forward-scattered glow.
       vec3 rayleigh = vec3(0.005802,0.013558,0.0331);
       float blue = smoothstep(0.0,mix(0.104,0.075,lowSun)*mix(1.0+uWeather.y,tall,uOpenSky),h) * (1.0-storm) * smoothstep(-6.0,0.0,uWeather.z);
-      blue *= 1.0 - smoothstep(0.4,0.94,dot(ray,uTrueSun));
+      blue *= 1.0 - smoothstep(SKY_WASH.x,SKY_WASH.y,dot(ray,uTrueSun));
       vec3 azure = diffuse*rayleigh/0.0145;
       // (As bright as the computed sky is in that direction, and the hue the winter photographs have.)
       if (uOpenSky > 0.5) azure = dot(upper,vec3(0.2126,0.7152,0.0722)) * SKY_AZURE;

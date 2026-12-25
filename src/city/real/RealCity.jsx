@@ -16,6 +16,7 @@ import { elevation, harbourGround, valleyGround } from './terrain.js'
 import { detailLayer } from './detail.js'
 import { cityLights, lampPools } from './cityLights.js'
 import { harbourLamps, lampColumns } from './quays.js'
+import { haramLamps } from './haram.js'
 import { expressway } from './sumida.js'
 import { framing, nearPlane } from './camera.js'
 import { CAM, LOOK, RAD, STILL, fitShadow, nightMonth, nightNumber } from '../rig.js'
@@ -53,7 +54,7 @@ export const STYLES = {
   'new-york': { windowGain: 0.37, streetGain: 2.8, air: [0.055, 0.31], greyKey: 0.22, tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.12, contrast: 1.14 },
   paris: { windowGain: 0.91, streetGain: 2.6, air: [0.27, 0.9], greyKey: 0.12, tone: THREE.ACESFilmicToneMapping, balance: [1.03, 1, 0.99], saturation: 1.06, contrast: 1.18 },
   sydney: { windowGain: 0.8, streetGain: 2.4, openSky: true, rainGlow: 0.045, greyKey: 0.1, air: [0.3, 1.2], tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.05, contrast: 1.17 },
-  mecca: { windowGain: 0.75, streetGain: 1.6, exposure: 1.13, dayExposure: 1.11, rainGlow: 0.035, openSky: true, skyglow: [1.9, 2.7, 4.6], greyKey: 0.14, air: [0.72, 2.0], tone: THREE.ACESFilmicToneMapping, balance: [1.025, 1, 0.985], saturation: 1.01, contrast: 1.04 },
+  mecca: { windowGain: 0.6, streetGain: 1.6, rainGlow: 0.045, openSky: true, greyKey: 0.14, air: [0.3, 1.2], tone: THREE.ACESFilmicToneMapping, balance: [1.025, 1, 0.985], saturation: 1.01, contrast: 1.04 },
   tokyo: { windowGain: 0.95, streetGain: 4.1, rainGlow: 0.07, openSky: true, greyKey: 0.1, air: [0.2, 1.1], tone: THREE.ACESFilmicToneMapping, balance: [1.01, 1, 0.995], saturation: 1.06, contrast: 1.08 },
   // Cooler stone and stronger street lights along the Thames.
   london: { windowGain: 0.44, streetGain: 2.25, greyKey: 0.16, air: [0.32, 0.84], tone: THREE.ACESFilmicToneMapping, balance: [0.99, 1.01, 1.065], saturation: 1.045, contrast: 1.10 },
@@ -149,6 +150,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     if (streets) detail.pools = lampPools(streets.lamps, detail.group, lite)
     const quays = city.id === 'sydney' ? harbourLamps(groundMap.image, detail.group, height, { map: physical.lamps, half: [city.halfLength, city.halfWidth], lens: [605, 19] }) : null
     if (quays) detail.pools = lampPools(quays, { children: [] }, lite, physical.lamps)
+    if (city.id === 'mecca') detail.pools = haramLamps(detail.group, groundMap.image, height, { map: physical.lamps, half: [city.halfLength, city.halfWidth], axis: city.axisBearing, lite })
     const columns = quays ? lampColumns(quays, groundMap, city) : null
     // The hills cast too. The ground is drawn after the shadow map, so this stands in for it, and only then.
     const land = near && height ? new THREE.Mesh(ground.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })) : null
@@ -321,9 +323,9 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       } else if (near) {
         const aspect = size.width / size.height
         const fit = physical.near
-        fitPlinth(sl, city, d, sl.shadow.mapSize.x, shadowPoints(v, aspect, fit.reach, fit.top))
+        fitPlinth(sl, city, d, sl.shadow.mapSize.x, shadowPoints(v, aspect, fit.reach, fit.top, fit.low))
         gpu.current.wide ??= new WideShadow(gl, [buildings, towers, ...detail.tall, land].filter(Boolean), lite ? 1536 : 3072)
-        gpu.current.wide.render(shadowPoints(v, aspect, fit.wide, fit.wideTop), d, city.offset)
+        gpu.current.wide.render(shadowPoints(v, aspect, fit.wide, fit.wideTop, fit.low), d, city.offset)
       } else fitShadow(sl, city, d)
       gl.shadowMap.needsUpdate = true
     }
@@ -401,7 +403,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       saturation: FX.grade ? style.saturation : 1,
       contrast: FX.grade ? (near ? easedContrast(style.contrast, l) : style.contrast) : 1,
       lift: (near ? 0.012 : 0.009) * l.night + 0.06 * veil + (physical?.stray ?? 0) * (1 - l.night),
-      bloom: 0.035 + ((ny ? 0.065 : 0.05) + (style.rainGlow ?? 0) * Math.max(l.rain, l.fog)) * l.night + veil,
+      bloom: (physical?.bloom ?? 0.035) + ((ny ? 0.065 : 0.05) + (style.rainGlow ?? 0) * Math.max(l.rain, l.fog)) * l.night + veil,
       sunE: l.sunE,
       sunDir: l.sunTrue,
       aerial: FX.aerial,
@@ -419,7 +421,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       glare: physical?.glare ?? 0,
       halo: physical?.halo && {
         light: halo.copy(lightUniforms.uTowerTint.value).multiplyScalar(lightUniforms.uTowerOn.value),
-        at: [physical.tower.at[0] + city.offset[0], physical.tower.at[1] + city.offset[2], physical.halo.height, physical.halo.clear + physical.halo.rain * l.rain + physical.halo.fog * l.fog],
+        at: [(physical.halo.at ?? physical.tower.at)[0] + city.offset[0], (physical.halo.at ?? physical.tower.at)[1] + city.offset[2], physical.halo.height, physical.halo.clear + physical.halo.rain * l.rain + physical.halo.fog * l.fog],
       },
       skyGain: near ? scene.environmentIntensity : 0,
       openSky: style.openSky,
@@ -437,7 +439,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     })
     // Light between buildings, once the shadow map it reads has the whole model in it.
     if (physical && !st.frames) {
-      gpu.current.volume ??= new LightVolume(gl, { heights: detail.texture, ground: groundMap, city, lite })
+      gpu.current.volume ??= new LightVolume(gl, { heights: detail.texture, ground: groundMap, city, lite, pool: detail.pools })
       gpu.current.volume.update(l.sunDir, sl.shadow.map?.depthTexture)
     }
     if (!gpu.current.ready) {
@@ -453,7 +455,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
 
   return (
     <>
-      <directionalLight ref={sun} castShadow shadow-mapSize={[lite ? 2048 : 4096, lite ? 2048 : 4096]} shadow-bias={-0.0004} shadow-normalBias={city.id === 'mecca' ? 0.7 : 2.5} shadow-radius={1.5} />
+      <directionalLight ref={sun} castShadow shadow-mapSize={[lite ? 2048 : 4096, lite ? 2048 : 4096]} shadow-bias={-0.0004} shadow-normalBias={2.5} shadow-radius={1.5} />
       <primitive object={buildings} />
       <primitive object={towers} />
       <primitive object={detail.group} />

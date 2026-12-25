@@ -75,6 +75,8 @@ export const LIGHTS = {
     // How far the waves spread a mirrored ray, up and down and sideways: from 100 m up over open water a hanger or a
     // lamp is smeared past telling, where a river's bank a street away is not.
     smear: [0.06, 0.022],
+    // Higher than any roof or spire: a mirrored ray that has climbed past it is given up.
+    ceiling: 325,
     sky: {
       AZURE: [0.36, 1.1, 2.05], AZURE_HIGH: [0.18, 1.02, 2.55], AZURE_GAIN: 1.4, PALE: [1.26, 1.62, 1.84],
       // White and amber lamps in equal parts under the cloud. Fog off the sea takes the bridge at 900 m (photograph 14-1).
@@ -82,6 +84,31 @@ export const LIGHTS = {
     },
     waves: 0.05, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.05, glare: 1, columns: true, stray: 0.0065,
     film: { roof: 'mix(0.2, 0.6, vnoise(pc.xz / 5.0))', piece: '0.44' },
+  },
+  // The lens hangs 190 m over the north halls, half its field to either side. The volume and the lamps cover the mosque, the
+  // clock tower and the hotels round them; ridges stand to 650 m beyond, and valleys fall 110 m below the court.
+  mecca: {
+    centre: [0, 150], span: 3072, step: 4, grid: false, street: 'haramGlow(pc.xz)',
+    // Heights are kept in metres, above and below the court, as half floats (metreField in detail.js).
+    roof: 1, relief: 1,
+    near: { reach: 1350, top: 603, low: -40, wide: 6500, wideTop: 700, edge: 60 },
+    // `pools`: the volume's lamps are read from this map: the lit marble itself is what lights the galleries (haram.js).
+    lamps: { x: -1408, z: -900, span: 2816, size: 1408, liteSize: 1024, pools: true },
+    balance: [1.02, 1.025, 0.98],
+    // Three of the clock's four faces and its crown, green.
+    tower: {
+      points: [[-68.3, 447.5, 455], [-105, 447.5, 482.6], [-32, 447.5, 482.6], [-68.3, 512, 482.6]],
+      power: [6400, 5400, 5400, 1700], size: [20, 18, 18, 13], glow: () => ({ tint: [0.05, 1, 0.42], power: 1 }),
+    },
+    halo: { at: [-68.3, 482.6], height: 447.5, clear: 0.01, rain: 0.09, fog: 0.22, orb: true },
+    meter: { key: 4.1, glare: 1.4, low: 0.75, dusk: 0.6, deck: 1.0, rain: 0, snow: 0.5, fog: 0.12 },
+    haze: { fog: 0.6, rain: 0.2, cover: 0.1, low: -0.2, from: 2300 },
+    // A desert sky: paler and dustier than Tokyo's.
+    sky: { WASH: [0.89, 1.025], KNEE: 0.62, MOST: 1.7, AZURE_HIGH: [0.3, 1.06, 2.15], PALE: [1.16, 1.32, 1.42], GLOW_DECK: [0.074, 0.067, 0.062], DECK: [0.027, 0.026, 0.027] },
+    waves: 0.024, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.05, glare: 1, stray: 0.004,
+    // The share of the picture a clean lens spreads: at Tokyo's, white marble all round the Kaaba turns its cloth grey.
+    bloom: 0.013,
+    film: { roof: 'mix(0.3, 0.6, vnoise(pc.xz / 5.0))', piece: 'mix(0.52, 0.13, smoothstep(0.42, 0.66, cNoise(vPiece.xz / 9.0) * 0.7 + cNoise(vPiece.xz / 2.7) * 0.3))' },
   },
 }
 // What an open sky is made of (horizon.js). Tokyo's, from its winter photographs; a city's `sky` replaces what differs.
@@ -100,16 +127,17 @@ const OPEN_SKY = {
   FOG: [1300, 3600], // metres over which fog takes the scene
   TALLER: 0, // how much farther up the evening's glow reaches
   SPENT: 0, // 1: thin clouds go out with the sun
+  WASH: [0.4, 0.94], // from how far off the sun its glare begins to take the blue, and where it is all gone
   NEAREST: 1450, // nothing closer meets the horizon's air
 }
 export const skySettings = (id) => Object.entries({ ...OPEN_SKY, ...LIGHTS[id]?.sky })
-  .map(([k, v]) => `#define SKY_${k} ${Array.isArray(v) ? `vec${v.length}(${v.map(f).join(', ')})` : f(v)}\n`).join('')
+  .map(([k, v]) => `#define SKY_${k} ${Array.isArray(v) ? `vec${v.length}(${v.map(f).join(', ')})` : f(v)}\n`).join('') + (LIGHTS[id]?.halo?.orb ? '#define HALO_ORB\n' : '')
 // Cities seen from close by, London, Paris and Tokyo: the light is fitted to the near view, and the stonework, roofs, trees and
 // boats, the visible sky and the contact shade all share it. New York is seen whole, from 14 km.
 export const isNear = (id) => !!LIGHTS[id]?.near
 
 function volumeSettings(id) {
-  const { centre, span, step, grid, tower, roof = 510, relief } = LIGHTS[id]
+  const { centre, span, step, grid, tower, roof = 510, relief, lamps } = LIGHTS[id]
   const points = tower && (tower.points ?? tower.heights.map((h) => [tower.at[0], h, tower.at[1]]))
   return `
     #define FIELD_CENTRE vec2(${centre[0]}.0, ${centre[1]}.0)
@@ -126,6 +154,8 @@ function volumeSettings(id) {
       const vec3 TOWER_AT[4] = vec3[4](${points.map((p) => `vec3(${p.map(f).join(', ')})`).join(', ')});
       const vec4 TOWER_I = vec4(${tower.power.map(f).join(', ')});
       const vec4 TOWER_R = vec4(${tower.size.map(f).join(', ')});`}
+    ${!lamps?.pools ? '' : `
+      #define LAMP_BOX vec3(${f(lamps.x)}, ${f(lamps.z)}, ${f(lamps.span)})`}
   `
 }
 //
@@ -275,7 +305,8 @@ const UP = new THREE.Vector3(0, 1, 0)
 // is what matters: the roll that wastes least of the map wins. Returns the camera's axes and extents in metres.
 export function fitBox(points, dir) {
   const Z = new THREE.Vector3(...dir).normalize()
-  const X0 = new THREE.Vector3().crossVectors(UP, Z).normalize()
+  // (Under a sun straight overhead up and the light are one line, and their cross product is noise.)
+  const X0 = (Z.y > 0.9985 ? new THREE.Vector3(0, 0, 1).cross(Z).negate() : new THREE.Vector3().crossVectors(UP, Z)).normalize()
   const Y0 = new THREE.Vector3().crossVectors(Z, X0)
   let best = null
   const P = new THREE.Vector3()
@@ -323,7 +354,7 @@ export function plinthPoints({ halfLength, halfWidth, axisBearing }, top = 560) 
 }
 
 // The ground a view covers, as corner points: where its corner rays land, no farther than `reach`.
-export function viewPoints({ at, bearing, elevation, distance, fov }, aspect, reach = 27000, top = 300) {
+export function viewPoints({ at, bearing, elevation, distance, fov }, aspect, reach = 27000, top = 300, low = 0) {
   const el = elevation * RAD
   const eye = distance * Math.sin(el) + at[1]
   const flat = distance * Math.cos(el)
@@ -337,7 +368,7 @@ export function viewPoints({ at, bearing, elevation, distance, fov }, aspect, re
     const r = down > 0.02 ? Math.min(reach, eye / Math.tan(down)) : reach
     for (const side of [-half, half]) {
       const d = r / Math.cos(side)
-      for (const h of [0, top]) out.push([ex + Math.sin(b + side) * d, h, -(en + Math.cos(b + side) * d)])
+      for (const h of [low, top]) out.push([ex + Math.sin(b + side) * d, h, -(en + Math.cos(b + side) * d)])
     }
   }
   return out
@@ -368,8 +399,8 @@ const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 
 
 // Include both the camera end (upper floors can enter before the ground)
 // and the corners at the reach. Fit locally, then move the light with the city.
-export function shadowPoints(view, aspect, reach, top) {
-  return [...viewPoints(view, aspect, 0, top), ...viewPoints(view, aspect, reach, top)]
+export function shadowPoints(view, aspect, reach, top, low = 0) {
+  return [...viewPoints(view, aspect, 0, top, low), ...viewPoints(view, aspect, reach, top, low)]
 }
 
 export function fitPlinth(light, city, dir, size, points = plinthPoints(city)) {
@@ -487,6 +518,7 @@ export function softIrradiance(c, n) {
 }
 
 const RAYS = 32
+export const POOLS = 1.5 // the brightest a map of lamp pools holds (haram.js)
 const BAKE_FRAG = /* glsl */ `
   precision highp float;
   uniform sampler2D uHeights;
@@ -544,6 +576,17 @@ const BAKE_FRAG = /* glsl */ `
     vec2 g = textureLod(uGround, q / (2.0 * uHalf) + 0.5, 2.0).rg;
     return (1.0 - g.g) * smoothstep(0.02, 0.5, 1.0 - g.r);
   }
+  #ifdef LAMP_BOX
+    // What the lamps' pools (uPool) throw back: x from the ground, y from the roofs.
+    uniform sampler2D uPool;
+    vec2 pools(vec2 xz) {
+      vec2 uv = (xz - LAMP_BOX.xy) / LAMP_BOX.z;
+      if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0);
+      vec4 t = textureLod(uPool, uv, 2.0);
+      t *= t;
+      return ${f(POOLS)} * 2.3 * 0.55 * vec2(dot(t.rgb, vec3(0.2126, 0.7152, 0.0722)), t.a);
+    }
+  #endif
   void main() {
     vec2 xz = (vUv - 0.5) * FIELD_SIZE + FIELD_CENTRE;
     float y = uY + 2.0;
@@ -625,7 +668,11 @@ const BAKE_FRAG = /* glsl */ `
         } else {
           // A lamp stands ten metres up and lights the foot of a wall; what climbs past it is the pavement's glow.
           float far = distance(o, q);
+          #ifdef LAMP_BOX
+            v = hit > 1.5 ? pools(q.xz).x : hit > 0.5 && d.y < 0.0 && h - q.y < -d.y * dist * 0.4 ? pools(q.xz).y : 0.0;
+          #else
           v = hit > 1.5 ? street(q.xz) * (0.045 + 1.15 * exp(-far / 17.0)) : 0.0;
+          #endif
         }
       }
       sum += vec4(v, 3.0 * v * d) / ${RAYS}.0;
@@ -635,7 +682,7 @@ const BAKE_FRAG = /* glsl */ `
 `
 
 export class LightVolume {
-  constructor(renderer, { heights, ground, city, lite }) {
+  constructor(renderer, { heights, ground, city, lite, pool = null }) {
     this.renderer = renderer
     this.n = lite ? 256 : 384
     this.strips = 4
@@ -662,6 +709,7 @@ export class LightVolume {
         uHeights: { value: heights },
         uFieldOrigin: { value: new THREE.Vector3(...city.offset) },
         uGround: { value: ground },
+        uPool: { value: pool },
         uShadowMap: { value: null },
         uNearMatrix: lightUniforms.uNearMatrix,
         uNearFit: lightUniforms.uNearFit,

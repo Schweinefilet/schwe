@@ -1,6 +1,6 @@
 import { harbourLife } from './harbour.js'
 import { hotelBays } from './abraj.js'
-import { precinct } from './precinct.js'
+import { precinct, massing } from './precinct.js'
 import { opera } from './opera.js'
 import { harbourBridge } from './harbourBridge.js'
 import { sharedDetail, realUniforms } from './materials.js'
@@ -25,7 +25,9 @@ export function roofField(mesh, city) {
   const { position, bake, top } = mesh.geometry.attributes
   const indices = mesh.geometry.index.array
   const e = mesh.matrixWorld.elements
-  const pixels = new Uint8Array(SIZE * SIZE)
+  // (Mecca's heights in metres: its roofs stand from 100 m below the court to 600 above it.)
+  const metres = city === 'mecca'
+  const pixels = metres ? new Float32Array(SIZE * SIZE).fill(-1e4) : new Uint8Array(SIZE * SIZE)
   const fittings = []
   const diagonals = new Map()
   const ridges = []
@@ -39,7 +41,7 @@ export function roofField(mesh, city) {
       b = indices[i + 1],
       c = indices[i + 2]
     const h = y(a)
-    if (h < 6 || Math.abs(h - y(b)) > 0.3 || Math.abs(h - y(c)) > 0.3 || bake.getZ(a) < 0.75) continue
+    if ((h < 6 && !metres) || Math.abs(h - y(b)) > 0.3 || Math.abs(h - y(c)) > 0.3 || bake.getZ(a) < 0.75) continue
     const ax = x(a),
       az = z(a),
       bx = x(b),
@@ -56,7 +58,7 @@ export function roofField(mesh, city) {
     const x1 = Math.min(SIZE - 1, grid(Math.max(ax, bx, cx)))
     const z0 = Math.max(0, grid(Math.min(az, bz, cz)))
     const z1 = Math.min(SIZE - 1, grid(Math.max(az, bz, cz)))
-    const level = Math.min(255, Math.round(h / (city === 'tokyo' ? 2.5 : 2)))
+    const level = metres ? h : Math.min(255, Math.round(h / (city === 'tokyo' ? 2.5 : 2)))
     for (let j = z0; j <= z1; j++) {
       const dz = (j + 0.5 - SIZE / 2) * CELL - az
       for (let k = x0; k <= x1; k++) {
@@ -137,6 +139,7 @@ export function roofField(mesh, city) {
     }
     pixels[grid(z)*SIZE+grid(x)] = Math.round(634/2.5)
   }
+  if (metres) return { pixels, fittings, ridges }
   const texture = new THREE.DataTexture(pixels, SIZE, SIZE, THREE.RedFormat)
   texture.magFilter = texture.minFilter = THREE.LinearFilter
   texture.needsUpdate = true
@@ -287,8 +290,54 @@ export function landField(texture, height, relief, solids) {
   return out
 }
 
+// The field in metres, roofs and land together and then the land by itself, as half floats: exact to 6 cm by the court and to
+// half a metre on the highest ridge, and as good below nought as above it. `solids`: footprints the city's mesh leaves out, as
+// { x, z, w, d, a, top }, and `halls`: flat-topped geometry in local metres.
+export function metreField(roofs, height, { solids = [], halls = [] } = {}) {
+  const at = (i) => (i + 0.5 - SIZE / 2) * CELL
+  const cell = (u) => Math.floor(u / CELL + SIZE / 2)
+  const raise = (i, j, y) => {
+    if (i >= 0 && j >= 0 && i < SIZE && j < SIZE) roofs[j * SIZE + i] = Math.max(roofs[j * SIZE + i], y)
+  }
+  for (const { x, z, w, d, a, top } of solids) {
+    const r = Math.hypot(w, d) / 2
+    for (let j = cell(z - r); j <= cell(z + r); j++) for (let i = cell(x - r); i <= cell(x + r); i++) {
+      const dx = at(i) - x, dz = at(j) - z
+      if (Math.abs(dx * Math.cos(a) + dz * Math.sin(a)) <= w / 2 && Math.abs(dz * Math.cos(a) - dx * Math.sin(a)) <= d / 2) raise(i, j, top)
+    }
+  }
+  const v = [0, 1, 2].map(() => new THREE.Vector3())
+  for (const { attributes: { position }, index } of halls) {
+    const n = index ? index.count : position.count
+    for (let k = 0; k < n; k += 3) {
+      const [a, b, c] = v.map((p, m) => p.fromBufferAttribute(position, index ? index.getX(k + m) : k + m))
+      const area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)
+      if (Math.abs(area) < 1e-3 || Math.max(a.y, b.y, c.y) - Math.min(a.y, b.y, c.y) > 0.1) continue
+      for (let j = cell(Math.min(a.z, b.z, c.z)); j <= cell(Math.max(a.z, b.z, c.z)); j++)
+        for (let i = cell(Math.min(a.x, b.x, c.x)); i <= cell(Math.max(a.x, b.x, c.x)); i++) {
+          const x = at(i), z = at(j)
+          const s = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / area
+          const t = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / area
+          if (s >= 0 && t >= 0 && s + t <= 1) raise(i, j, a.y)
+        }
+    }
+  }
+  const half = THREE.DataUtils.toHalfFloat
+  const data = new Uint16Array(SIZE * SIZE * 2)
+  for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) {
+    const p = j * SIZE + i
+    const land = height(at(i), at(j))
+    data[p * 2] = half(Math.max(roofs[p], land))
+    data[p * 2 + 1] = half(land)
+  }
+  const out = new THREE.DataTexture(data, SIZE, SIZE, THREE.RGFormat, THREE.HalfFloatType)
+  out.magFilter = out.minFilter = THREE.LinearFilter
+  out.needsUpdate = true
+  return out
+}
+
 export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {}, height = null) {
-  let { texture, fittings, ridges } = roofField(mesh, city.id)
+  let { texture, pixels, fittings, ridges } = roofField(mesh, city.id)
   const group = new THREE.Group()
   const tall = []
   group.position.set(...city.offset)
@@ -305,10 +354,14 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
   group.add(instances(new THREE.BoxGeometry(), lite ? fittings.filter((p) => p.width > 5) : fittings))
   const trees = canopy(cover, ground, city, lite)
   if (city.id === 'mecca') {
+    const from = group.children.length
     precinct(group, lite)
     const trim = workshop()
     hotelBays(mesh, trim, lite)
     trim.build(group)
+    // The far shadow map draws them too: the tower's shadow is longer than the near one.
+    tall.push(...group.children.slice(from))
+    texture = metreField(pixels, height, massing(tall))
   }
   if (city.id === 'sydney') {
     const kit = workshop()

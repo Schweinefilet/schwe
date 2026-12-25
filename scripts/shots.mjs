@@ -51,10 +51,13 @@ export const SHOTS = [
 export const SHOTS_BY_CITY = {
   'new-york': SHOTS,
   mecca: [
-    ['sunrise','03:53'], ['morning','05:36'], ['noon','09:16'], ['afternoon','11:40'],
-    ['golden','14:14'], ['sunset','14:42'], ['twilight','15:02'], ['night','18:38'],
+    // (At sunrise and sunset the sun reaches the clock over the ridges, and the court is still, or already, in their shade.)
+    ['sunrise','04:12'], ['morning','05:36'], ['noon','09:16'], ['afternoon','11:40'],
+    ['golden','14:14'], ['sunset','14:33'], ['twilight','15:02'], ['night','18:38'],
     ['overcast','09:16','overcast'], ['rain','08:32','rain'], ['night-rain','18:38','heavy'],
     ['fog','05:35','fog'], ['summer','09:24','clear','06-21'], ['summer-golden','15:28','clear','06-21'],
+    // The sun straight overhead, 28 May; two in the morning; and the snow that never comes.
+    ['zenith','09:18','clear','05-28'], ['late-night','23:00','clear','12-16'], ['snow','09:16','snow'],
   ].map(([name,time,wx='clear',day='12-17'])=>({name,at:`2026-${day}T${time}:00Z`,wx})),
   sydney: [
     // (Just clear of the hills: at 18:47 the sun is still behind them and nothing in the picture is lit by it.)
@@ -196,7 +199,7 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   for (const shot of SHOTS_BY_CITY[CITY]) {
-    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'june', 'twilight', 'late-night', 'winter-sunset', 'equinox', 'snow', 'fog', 'iki', 'miyabi'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
+    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'june', 'twilight', 'late-night', 'winter-sunset', 'equinox', 'snow', 'fog', 'iki', 'miyabi', 'zenith'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
     const page = await ctx.newPage()
     const errors = []

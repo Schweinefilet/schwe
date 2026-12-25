@@ -501,7 +501,7 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
   if (plain) m.defines = { [night.plain]: '' }
   m.defines.PHOTO_BUILDING = ''
   if (lite && LIGHTS[city]) m.defines.NY_LITE = ''
-  m.userData.uniforms = { uRoofScale: { value: city === 'tokyo' ? 637.5 : 510 }, uHeights: { value: null }, uOrigin: { value: new THREE.Vector3(...origin) }, ...cityClock[city], ...realUniforms }
+  m.userData.uniforms = { uRoofScale: { value: LIGHTS[city]?.roof ?? 510 }, uHeights: { value: null }, uOrigin: { value: new THREE.Vector3(...origin) }, ...cityClock[city], ...realUniforms }
   m.userData.beginVertex = /* glsl */ `
     vBake = bake.rgb;
     // Derivatives of positions 80 km from the origin lose facade-scale detail.
@@ -535,8 +535,7 @@ export function realBuildingMaterial(origin = [0, 0, 0], { plain = false, city =
       float bounce=0.55+0.47*smoothstep(0.0,24.0,pc.y);
       // Under an unbroken deck the brighter side of the sky still gives
       // the walls direction. Keep this broad lobe out of the direct shadow.
-      ${city === 'mecca' ? 'bounce *= 1.55;' : ''}
-      float side = dot(nWorld, uSunDirW);
+            float side = dot(nWorld, uSunDirW);
       bounce *= 1.0 + (1.0-cloudShadow(vModel)) * (0.21 + 0.49*side);
       reflectedLight.indirectDiffuse *= mix(vec3(0.89,0.955,1.045),vec3(0.91,0.97,1.0),cloudShadow(vModel))*bounce;
       reflectedLight.indirectSpecular *= mix(0.64,2.1,glazing);
@@ -675,6 +674,8 @@ const groundHeader = (city) => /* glsl */ `
     const int N = 20;
     float t = 0.0;
     float stepL = 40.0;
+    ${LIGHTS[city]?.ceiling ? `// Above the tallest roof there is nothing left to meet.
+    float most = ${LIGHTS[city].ceiling.toFixed(1)} / max((vec4(R, 0.0) * viewMatrix).y, 1e-4);` : ''}
     for (int i = 0; i < N; i++) {
       float prev = t;
       t += stepL * (i == 0 ? jitter : 1.0);
@@ -682,7 +683,7 @@ const groundHeader = (city) => /* glsl */ `
       vec3 Q = P + R * t;
       vec4 c = projectionMatrix * vec4(Q, 1.0);
       vec2 uv = c.xy / c.w * 0.5 + 0.5;
-      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || t > MAXD) return vec4(0.0);
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || t > MAXD${LIGHTS[city]?.ceiling ? ' || prev > most' : ''}) return vec4(0.0);
       float diff = -Q.z - texture(tBuild, uv).a;
       if (diff > 0.0 && diff < (t - prev) * 1.2 + 30.0) {
         float a = prev;
@@ -873,7 +874,7 @@ const groundApply = (city) => /* glsl */ `
   vec3 nW = normalize(mix(onTop > 0.5 ? ${city === 'sydney' ? 'shoreN' : 'vec3(0.0, 1.0, 0.0)'} : ctxNormal, wvn, water));
   ${city === 'mecca' ? 'if(ctxWall<0.5) nW = rockNormal;' : ''}
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
-  ${isNear(city) ? 'nyP = onTop > 0.5 ? vWorld - uOrigin : vec3(ctxHit.x, ctxHitY, ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
+  ${isNear(city) ? 'nyP = onTop > 0.5 ? vWorld - uOrigin : vec3(ctxHit.x, ctxHitY' + (city === 'mecca' ? ' + vWorld.y' : '') + ', ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
   ${city === 'new-york' ? 'nyP = onTop > 0.5 ? vWorld : vec3(ctxHit.x, ctxHitY, ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
   ${isNear(city) && !CITY_GLSL[city].banks ? `
   if (water > 0.1 && uNight>0.004) {
@@ -925,7 +926,7 @@ const groundApply = (city) => /* glsl */ `
     vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
     totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
   }`}
-  ${city === 'sydney' ? SYDNEY.reflection : city === 'new-york' || city === 'tokyo' ? '' : `
+  ${city === 'sydney' ? SYDNEY.reflection : city === 'new-york' || city === 'tokyo' || city === 'mecca' ? '' : `
   // The silhouette of each illuminated span breaks into individual streaks.
   // Use the bridge axis in local space, including when SSR is disabled.
   if (water>0.1 && uNight>0.004) {
@@ -1054,6 +1055,7 @@ const groundSsr = (city) => /* glsl */ `
 // the sunlit walls throw down into the streets.
 const GROUND_LIGHT = (city) => /* glsl */ `
   float nySeen = mix(ctxAo, mix(mix(0.16, 1.0, groundMap.r), 1.0, waterF), onTop);
+  ${CITY_GLSL[city].seen ?? ''}
   vec3 nyBounced = BRDF_Lambert(material.diffuseContribution) * nyBounce(nyP, nyN) * (1.0 - waterF);
   {
     float sunVis = cloudShadow(vWorld) * mix(1.0, ctxShade, onTop < 0.5 ? 1.0 : 0.0);
