@@ -7,7 +7,8 @@ import { LIGHTS } from './cityLight.js'
 // 52). These are drawn as points and follow the map: lamps and traffic along the avenues' centre lines (the
 // context file's `streets`), lamps in the back streets wherever the ground map has open ground between walls,
 // and the lights of the far districts wherever the context map has buildings. Their spacing, colour and the
-// number of cars are illustrative. Everything is placed once; the cars move in the vertex shader.
+// number of cars are illustrative. Everything is placed once; the cars move in the vertex shader. Hong Kong's are the same,
+// on its relief (waterfront.js).
 
 const hash = (a, b = 0) => {
   const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453
@@ -79,7 +80,7 @@ function roadsOf(streets, expressway) {
     .filter((r) => r[0] > 0)
     .map(([c, ...v]) => ({ c, line: Array.from({ length: v.length / 3 }, (_, i) => [v[i * 3], v[i * 3 + 1] / 10 + 0.25, v[i * 3 + 2]]) }))
   // The viaduct as it is built (sumida.js), so its cars stay on the deck.
-  roads.push({ c: 0, line: expressway.map(([x, z]) => [x, 18.15, z]) })
+  if (expressway) roads.push({ c: 0, line: expressway.map(([x, z]) => [x, 18.15, z]) })
   return roads
 }
 
@@ -92,8 +93,14 @@ function scatter(image, w, h) {
   return ctx.getImageData(0, 0, w, h).data
 }
 
-export function cityLights({ streets = [], box }, expressway, ground, context, city, lite) {
+// What another city changes (Hong Kong: waterfront.js). `height`: its land, on which the lamps stand; `area`: [x0, z0, x1, z1], the
+// part of the model whose back streets the lens can see; `extra`: lamps of its own; `far`: whether districts beyond the model
+// show; `drives`: whether traffic runs on the stretch from a to b.
+const HERE = { height: null, area: null, extra: [], far: true, drives: (a, b) => Math.max(a[0], b[0]) > -1280 }
+export function cityLights({ streets = [], box }, expressway, ground, context, city, lite, own = {}) {
+  const { height, area, extra, far, drives } = { ...HERE, ...own }
   const roads = roadsOf(streets, expressway)
+  const above = [] // each lamp's height over the ground it lights
   const at = []
   const light = []
   const size = []
@@ -101,7 +108,9 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
     at.push(x, y, z)
     light.push(c[0] * gain, c[1] * gain, c[2] * gain)
     size.push(s)
+    above.push(x, height ? y - height(x, z) : y, z)
   }
+  for (const { x, y, z, rgb } of extra) lamp(x, y, z, rgb, 1, 2.2)
   const SODIUM = [1, 0.56, 0.2]
   const WARM = [1, 0.74, 0.43]
   const LED = [0.8, 0.93, 1]
@@ -128,20 +137,22 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
     const px = scatter(ground.image, w, h)
     const n = lite ? 24000 : 46000
     for (let i = 0; i < n; i++) {
-      const u = Math.floor(hash(i, 1) * w)
-      const v = Math.floor(hash(i, 2) * h)
+      const u = Math.floor((area ? (area[0] + hash(i, 1) * (area[2] - area[0])) / (2 * city.halfLength) + 0.5 : hash(i, 1)) * w)
+      const v = Math.floor((area ? (area[1] + hash(i, 2) * (area[3] - area[1])) / (2 * city.halfWidth) + 0.5 : hash(i, 2)) * h)
       const p = (v * w + u) * 4
       if (px[p] < 62 || px[p] > 196 || px[p + 1] > 8 || px[p + 2] > 60) continue
       const r = hash(i, 5)
       // One light in fourteen is a shop's or a sign's.
       const sign = r < 0.07
       const c = sign ? [[1, 0.12, 0.07], [0.16, 0.85, 0.5], [0.22, 0.45, 1], [1, 0.3, 0.55], [1, 0.8, 0.3]][Math.floor(hash(i, 6) * 5)] : r < 0.4 ? WARM : r < 0.55 ? SODIUM : LED
-      lamp(((u + 0.5) / w - 0.5) * 2 * city.halfLength, // Half of them are lit landings and rooms upstairs, which clear the neighbours' roofs.
-      sign ? 5 + 8 * hash(i, 8) : hash(i, 9) < 0.45 ? 4.8 : 8.6 + 9 * hash(i, 8) ** 2, ((v + 0.5) / h - 0.5) * 2 * city.halfWidth, c, (sign ? 12 : 10) * (0.4 + 1.2 * hash(i, 7) ** 2), 2.1)
+      const x = ((u + 0.5) / w - 0.5) * 2 * city.halfLength, z = ((v + 0.5) / h - 0.5) * 2 * city.halfWidth
+      // Half of them are lit landings and rooms upstairs, which clear the neighbours' roofs.
+      const up = sign ? 5 + 8 * hash(i, 8) : hash(i, 9) < 0.45 ? 4.8 : 8.6 + 9 * hash(i, 8) ** 2
+      lamp(x, height ? up + height(x, z) : up, z, c, (sign ? 12 : 10) * (0.4 + 1.2 * hash(i, 7) ** 2), 2.1)
     }
   }
   // The far districts: thinner with distance, in the half of the country the lens looks over.
-  {
+  if (far) {
     const w = 640
     const h = Math.round((w * (box.z1 - box.z0)) / (box.x1 - box.x0))
     const px = scatter(context.image, w, h)
@@ -193,8 +204,8 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
         for (let i = 1; i < path.length; i++) {
           const [a, b] = [path[i - 1], path[i]]
           const l = Math.hypot(b[0] - a[0], b[2] - a[2])
-          // Nothing west of the lens.
-          if (Math.max(a[0], b[0]) > -1280) {
+          // (In Tokyo, nothing west of the lens.)
+          if (drives(a, b)) {
             for (let j = Math.floor((start - 0.35 * SLOT) / SLOT); j * SLOT < start + l + 0.35 * SLOT; j++) {
               from.push(...a)
               to.push(...b)
@@ -294,7 +305,7 @@ export function cityLights({ streets = [], box }, expressway, ground, context, c
     for (const o of g.children) o.frustumCulled = false
   }
   return {
-    lamps: { at, light }, // for the light they throw (lampPools)
+    lamps: { at: above, light }, // for the light they throw (lampPools)
     paint,
     group, // with the buildings
     glow, // with the ground

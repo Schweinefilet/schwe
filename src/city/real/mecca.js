@@ -99,6 +99,10 @@ const wet = /* glsl */ `
 // wet slabs can reflect the architecture in the buildings buffer.
 export const MECCA = {
   relief: ['30.0', 24],
+  slope: 'rockNormal=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix));',
+  facing: 'if(ctxWall<0.5) nW = rockNormal;',
+  // Bare hillside between the blocks of the country round the model.
+  country: 'mix(mix(landC,street,closeIn), grassC, hc.b)',
   light,
   detail,
   wet,

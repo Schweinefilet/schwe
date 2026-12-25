@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { centre } from './eiffel.js'
 import { SKYTREE } from './skytree.js'
 import { skytreeGlow } from '../tokyo.js'
+import { LAMPS } from '../hongKong.js'
 
 // Shared photographic light. The ny prefix on shader functions is historical.
 // Keep the roof field in model metres, the shadow transforms in world metres.
@@ -59,6 +60,8 @@ export const LIGHTS = {
     centre: [-420, 100], span: 3072, step: 4, grid: false, street: 'quayGlow(pc.xz)',
     // Hills to 93 m: the height texture's second channel holds the land, and heights are counted from it.
     relief: 102,
+    // A mapped waterline, chop and wakes, and mirrored buildings on a phone too. `coast`: the lens stands low over it.
+    harbour: true, coast: true,
     // (The harbour lies along the lower side of the map's box, just inside it: the two maps change over within that margin,
     // or a low sun's shadows stand at half strength over all the water.)
     near: { reach: 1700, top: 290, wide: 4600, wideTop: 330, edge: 18 },
@@ -90,7 +93,7 @@ export const LIGHTS = {
   mecca: {
     centre: [0, 150], span: 3072, step: 4, grid: false, street: 'haramGlow(pc.xz)',
     // Heights are kept in metres, above and below the court, as half floats (metreField in detail.js).
-    roof: 1, relief: 1,
+    roof: 1, relief: 1, hills: true, coast: true,
     near: { reach: 1350, top: 603, low: -40, wide: 6500, wideTop: 700, edge: 60 },
     // `pools`: the volume's lamps are read from this map: the lit marble itself is what lights the galleries (haram.js).
     lamps: { x: -1408, z: -900, span: 2816, size: 1408, liteSize: 1024, pools: true },
@@ -109,6 +112,33 @@ export const LIGHTS = {
     // The share of the picture a clean lens spreads: at Tokyo's, white marble all round the Kaaba turns its cloth grey.
     bloom: 0.013,
     film: { roof: 'mix(0.3, 0.6, vnoise(pc.xz / 5.0))', piece: 'mix(0.52, 0.13, smoothstep(0.42, 0.66, cNoise(vPiece.xz / 9.0) * 0.7 + cNoise(vPiece.xz / 2.7) * 0.3))' },
+  },
+  'hong-kong': {
+    // The lens hangs over the harbour off Tsim Sha Tsui. The volume and the lamps cover the north shore of the island from Wan
+    // Chai to Sheung Wan and the slope behind it.
+    centre: [-350, 950], span: 3072, step: 4, grid: false, street: 'quayGlow(pc.xz)',
+    // Heights in metres, above the sea, as half floats (metreField in detail.js): the Peak is 552 m, past what 8 bits hold.
+    roof: 1, relief: 1, hills: true, steep: true, harbour: true, coast: true,
+    near: { reach: 3300, top: 560, low: 0, wide: 9000, wideTop: 950, edge: 18 },
+    lamps: { ...LAMPS, size: 1408, liteSize: 1024 },
+    balance: [1.03, 0.995, 1.0],
+    meter: { key: 4.1, glare: 2.0, low: 0.75, dusk: 0.6, deck: 1.0, rain: 0, snow: 0.5, fog: 0.12, lamps: 0.75 },
+    haze: { fog: 0.6, rain: 0.02, cover: 0.1, low: -0.06, from: 1500 },
+    smear: [0.06, 0.022],
+    // The water's two mirrored rays after dark (WATER_STREAKS in materials.js), and their strengths.
+    streaks: { lean: ['0.3', '0.22', 'clamp(uWindSpeed * 0.04 + 0.04 * uWetness, 0.12, 0.2)'], first: '0.54', second: '1.5 * (1.0 + 0.9 * uWetness)' },
+    // Cloud on the hills (lowCloud.js): nothing nearer than the first of these metres, all of it past the second.
+    lowCloud: [1250, 2300],
+    // Thin clouds are lifted to the brightness of the sky behind them as a whole. Colour by colour, white took the sky's blue and
+    // turned violet at its edges.
+    whiteCloud: true,
+    // Antialiasing for small bright windows (steadier in pipeline.js).
+    steady: { jitter: 0.7, box: 2.6, keep: 0.85, past: [0.12, 0.42] },
+    // Higher than any mast: a mirrored ray that has climbed past it is given up.
+    ceiling: 500,
+    sky: { AZURE: [0.42, 1.06, 1.95], AZURE_HIGH: [0.24, 1.02, 2.4], AZURE_GAIN: 1.2, PALE: [1.16, 1.42, 1.62], WASH: [0.72, 1.06], KNEE: 0.42, MOST: 0.8, GLOW_DECK: [0.106, 0.09, 0.09], DECK: [0.031, 0.028, 0.03], NEAREST: 900, SPENT: 1, TALLER: 3 },
+    waves: 0.05, snow: 1.4, carpet: 0.012, liteShafts: 5, veil: 0.05, glare: 1, stray: 0.005,
+    film: { roof: 'mix(0.2, 0.6, vnoise(pc.xz / 5.0))', piece: '0.44' },
   },
 }
 // What an open sky is made of (horizon.js). Tokyo's, from its winter photographs; a city's `sky` replaces what differs.
@@ -131,7 +161,7 @@ const OPEN_SKY = {
   NEAREST: 1450, // nothing closer meets the horizon's air
 }
 export const skySettings = (id) => Object.entries({ ...OPEN_SKY, ...LIGHTS[id]?.sky })
-  .map(([k, v]) => `#define SKY_${k} ${Array.isArray(v) ? `vec${v.length}(${v.map(f).join(', ')})` : f(v)}\n`).join('') + (LIGHTS[id]?.halo?.orb ? '#define HALO_ORB\n' : '')
+  .map(([k, v]) => `#define SKY_${k} ${Array.isArray(v) ? `vec${v.length}(${v.map(f).join(', ')})` : f(v)}\n`).join('') + (LIGHTS[id]?.halo?.orb ? '#define HALO_ORB\n' : '') + (LIGHTS[id]?.whiteCloud ? '#define SKY_WHITE_CLOUD\n' : '')
 // Cities seen from close by, London, Paris and Tokyo: the light is fitted to the near view, and the stonework, roofs, trees and
 // boats, the visible sky and the contact shade all share it. New York is seen whole, from 14 km.
 export const isNear = (id) => !!LIGHTS[id]?.near
@@ -257,7 +287,9 @@ export function nearExposure(look, sky, view, most, m = LIGHTS.london.meter) {
   const deck = smooth(0.56, 1, cover)
   // (m.dusk: the quarter of an hour round the horizon itself, when the sun has gone and the lamps are not yet up.)
   const stops = (1 - deck) * low * m.low + (1 - deck) * (m.dusk ?? 0) * smooth(1.6, -0.4, alt) * smooth(-5, -2, alt) + smooth(-4,6,alt) * (deck * m.deck + rain * m.rain - m.snow*snow - m.fog*fog)
-  return Math.min(most, m.key / Math.max(reading, 1e-6)) * 2 ** -stops
+  // (m.lamps: after dark in the rain, exposed for the lights and their columns and not for the lit cloud over them.)
+  const lamps = (m.lamps ?? 0) * rain * smooth(-3, -9, alt)
+  return Math.min(most, m.key / Math.max(reading, 1e-6)) * 2 ** (lamps - stops)
 }
 
 // A lens pointed at the sun scatters some of it over the whole picture, so its deepest shade is not black: the share

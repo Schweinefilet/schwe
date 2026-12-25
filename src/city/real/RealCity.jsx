@@ -12,10 +12,11 @@ import { buildingMaterial, cityClock, plasterUniforms } from '../plaster.js'
 import { signSpill } from '../newYork.js'
 import { obstructionLights } from '../solids.js'
 import Precip from '../Precip.jsx'
-import { elevation, harbourGround, valleyGround } from './terrain.js'
+import { elevation, landGround } from './terrain.js'
 import { detailLayer } from './detail.js'
 import { cityLights, lampPools } from './cityLights.js'
 import { harbourLamps, lampColumns } from './quays.js'
+import { ferryColumns, harbourfrontLamps, islandLights } from './waterfront.js'
 import { haramLamps } from './haram.js'
 import { expressway } from './sumida.js'
 import { framing, nearPlane } from './camera.js'
@@ -56,11 +57,13 @@ export const STYLES = {
   sydney: { windowGain: 0.8, streetGain: 2.4, openSky: true, rainGlow: 0.045, greyKey: 0.1, air: [0.3, 1.2], tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.05, contrast: 1.17 },
   mecca: { windowGain: 0.6, streetGain: 1.6, rainGlow: 0.045, openSky: true, greyKey: 0.14, air: [0.3, 1.2], tone: THREE.ACESFilmicToneMapping, balance: [1.025, 1, 0.985], saturation: 1.01, contrast: 1.04 },
   tokyo: { windowGain: 0.95, streetGain: 4.1, rainGlow: 0.07, openSky: true, greyKey: 0.1, air: [0.2, 1.1], tone: THREE.ACESFilmicToneMapping, balance: [1.01, 1, 0.995], saturation: 1.06, contrast: 1.08 },
+  'hong-kong': { windowGain: 1.15, streetGain: 2.4, openSky: true, rainGlow: 0.15, greyKey: 0.1, air: [0.14, 0.62], tone: THREE.ACESFilmicToneMapping, balance: [1, 1, 1], saturation: 1.05, contrast: 1.12 },
   // Cooler stone and stronger street lights along the Thames.
   london: { windowGain: 0.44, streetGain: 2.25, greyKey: 0.16, air: [0.32, 0.84], tone: THREE.ACESFilmicToneMapping, balance: [0.99, 1.01, 1.065], saturation: 1.045, contrast: 1.10 },
 }
 
 const halo = new THREE.Vector3()
+const LENS = [190, -1130] // where Hong Kong's hangs, in model metres
 const maps = (id) => ['ground', 'cover', 'context'].map((part) => `/models/${id}-${part}.png`)
 const surroundings = (id) => [`/models/${id}-context.json`, `/models/${id}-context.bin`]
 const binary = (loader) => loader.setResponseType('arraybuffer')
@@ -104,7 +107,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     // Without the PBR materials (?fx=-pbr, to compare): the studio's plaster.
     const mats = FX.pbr ? [realBuildingMaterial(city.offset, { plain: true, city: city.id, lite }), realBuildingMaterial(city.offset, { city: city.id, lite })] : [buildingMaterial(city.id, city.offset, { plain: true }), buildingMaterial(city.id, city.offset)]
     const geometry = cityGeometry(o, city, groundMap.image)
-    const height = city.id === 'mecca' || city.id === 'sydney' ? elevation(gltf) : null
+    const height = physical?.relief ? elevation(gltf) : null
     const detail = detailLayer({geometry, matrixWorld: o.matrixWorld}, coverMap, groundMap, city, lite, towersBin, meta, height)
     if (near && !physical.lamps.span) detail.pools = lampMap(detail.group, physical.lamps)
     if (FX.pbr) for (const m of mats) m.userData.uniforms.uHeights.value = detail.texture
@@ -131,13 +134,13 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     }
     // Straight alpha: the height channel must not be premultiplied into the others.
     contextMap.premultiplyAlpha = false
-    const ground = new THREE.Mesh(city.id === 'mecca' ? valleyGround(height) : height ? harbourGround(height) : groundGeometry(200000), realGroundMaterial(groundMap, coverMap, { texture: contextMap, box: meta.box }, city, lite))
+    const ground = new THREE.Mesh(height ? landGround(city.id, height) : groundGeometry(200000), realGroundMaterial(groundMap, coverMap, { texture: contextMap, box: meta.box }, city, lite))
     ground.rotation.y = Math.PI / 2 - city.axisBearing * RAD
     ground.position.set(...city.offset)
     ground.castShadow = !!height
     ground.receiveShadow = true
     ground.frustumCulled = false
-    const towers = new THREE.Mesh(towerGeometry(towersBin, city.id === 'mecca' ? height : null), FX.pbr ? realBuildingMaterial(city.offset, { plain: true, city: city.id, lite }) : buildingMaterial(city.id, city.offset, { plain: true }))
+    const towers = new THREE.Mesh(towerGeometry(towersBin, physical?.hills ? height : null), FX.pbr ? realBuildingMaterial(city.offset, { plain: true, city: city.id, lite }) : buildingMaterial(city.id, city.offset, { plain: true }))
     towers.position.set(...city.offset)
     towers.castShadow = towers.receiveShadow = true
     towers.frustumCulled = false
@@ -146,12 +149,13 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       lightUniforms.uShoresBox.value.set(meta.box.x0, meta.box.x1, meta.box.z0, meta.box.z1)
     }
     // Before the context map goes to the GPU: the far districts' lights read it.
-    const streets = city.id === 'tokyo' ? cityLights(meta, expressway, groundMap, contextMap, city, lite) : null
-    if (streets) detail.pools = lampPools(streets.lamps, detail.group, lite)
+    const front = city.id === 'hong-kong' ? harbourfrontLamps(groundMap.image, height, { map: physical.lamps, half: [city.halfLength, city.halfWidth], lens: LENS }) : null
+    const streets = city.id === 'tokyo' ? cityLights(meta, expressway, groundMap, contextMap, city, lite) : front ? cityLights(meta, null, groundMap, contextMap, city, lite, islandLights(height, front)) : null
+    if (streets) detail.pools = lampPools(streets.lamps, front ? { children: [] } : detail.group, lite, physical.lamps)
     const quays = city.id === 'sydney' ? harbourLamps(groundMap.image, detail.group, height, { map: physical.lamps, half: [city.halfLength, city.halfWidth], lens: [605, 19] }) : null
     if (quays) detail.pools = lampPools(quays, { children: [] }, lite, physical.lamps)
     if (city.id === 'mecca') detail.pools = haramLamps(detail.group, groundMap.image, height, { map: physical.lamps, half: [city.halfLength, city.halfWidth], axis: city.axisBearing, lite })
-    const columns = quays ? lampColumns(quays, groundMap, city) : null
+    const columns = quays ? lampColumns(quays, groundMap, city) : front ? ferryColumns(front, groundMap, city) : null
     // The hills cast too. The ground is drawn after the shadow map, so this stands in for it, and only then.
     const land = near && height ? new THREE.Mesh(ground.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })) : null
     if (land) {
@@ -191,7 +195,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
   // The GPU side (tables, targets, passes) lives exactly as long as the component is mounted.
   useEffect(() => {
     const atmosphere = new Atmosphere(gl, CLOUDS_GLSL, physical ? { toRgb: SPECTRAL_GLSL } : {})
-    const pipeline = new Pipeline(gl, atmosphere, { near, taa: FX.taa, bloom: FX.bloom, ssr: FX.ssr && (!lite || city.id === 'sydney'), smallReflection: lite && city.id === 'sydney', shaftSteps: (lite && physical?.liteShafts) || 8, sky: near ? skySettings(city.id) : '' })
+    const pipeline = new Pipeline(gl, atmosphere, { near, taa: FX.taa, bloom: FX.bloom, ssr: FX.ssr && (!lite || physical?.harbour), smallReflection: lite && physical?.harbour, shaftSteps: (lite && physical?.liteShafts) || 8, sky: near ? skySettings(city.id) : '', lowCloud: FX.aerial && physical?.lowCloud, steady: physical?.steady })
     gpu.current = { atmosphere, pipeline, sky: null }
     const prev = { toneMapping: gl.toneMapping, exposure: gl.toneMappingExposure, autoUpdate: gl.shadowMap.autoUpdate }
     gl.toneMapping = TONE ?? STYLES[city.id].tone
@@ -366,7 +370,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
     ru.uWetness.value = FX.wet ? (st.sheen ?? l.wet) : 0
     ru.uWind.value.fromArray(l.wind)
     ru.uWindSpeed.value = l.windMs
-    ru.uSsr.value = FX.ssr && !lite ? 1 : FX.ssr && city.id === 'sydney' ? 0.75 : 0
+    ru.uSsr.value = FX.ssr && !lite ? 1 : FX.ssr && physical?.harbour ? 0.75 : 0
     ru.uNightGain.value = 1
     ru.uWindowGain.value = style.windowGain
     ru.uStreetGain.value = style.streetGain
@@ -397,7 +401,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       meter: physical ? 0 : 0.6 * (1 - l.night),
       // A grey day is printed grey, not lifted to a bright one: rain and fog metered darker.
       key: 0.2 * (1 - 0.35 * Math.max(l.rain, l.fog, l.snow * 0.5)) * (1 - (style.greyKey ?? 0) * Math.min(1, Math.max(0, (l.cover - 0.7) / 0.3))),
-      exposureMax: NIGHT_EXPOSURE,
+      exposureMax: NIGHT_EXPOSURE * 2 ** ((physical?.meter?.lamps ?? 0) * l.rain),
       // The grade: a print's contrast and colour, as the reference photographs have (docs/reference.md).
       balance: FX.grade ? (near ? lowSunBalance(style.balance, l.alt, physical.balance) : style.balance) : [1, 1, 1],
       saturation: FX.grade ? style.saturation : 1,
@@ -425,7 +429,7 @@ export default function RealCity({ city, weather, lite = false, still = false, o
       },
       skyGain: near ? scene.environmentIntensity : 0,
       openSky: style.openSky,
-      coastal: city.id === 'sydney' || city.id === 'mecca',
+      coastal: physical?.coast,
       weather: city.id !== 'new-york' ? l : null,
       clouds: FX.clouds,
       origin: city.offset,

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { LOW_CLOUD } from './lowCloud.js'
 import { HORIZON } from './horizon.js'
 import { AP_RANGE, AP_SIZE } from './atmosphere.js'
 import { realUniforms } from './materials.js'
@@ -248,6 +249,12 @@ const AP_FRAG = /* glsl */ `
   }
 `
 
+// The same pass with cloud lying on the hills (lowCloud.js), over the sky and the ground alike.
+const cloudOnHills = (at, steps) => AP_FRAG
+  .replace('  void main() {', `${LOW_CLOUD(at, steps)}\n  void main() {`)
+  .replace('gl_FragColor = vec4(c,1.0); return;', 'gl_FragColor = vec4(lowCloud(c,mat3(uViewInv)*normalize(P),120000.0),1.0); return;')
+  .replace(/gl_FragColor = vec4\(c, 1\.0\);\n  }/, 'gl_FragColor = vec4(lowCloud(c, mat3(uViewInv)*normalize(P), dist), 1.0);\n  }')
+
 // Temporal antialiasing: Karis, "High Quality Temporal Supersampling", Advances 2014 (jitter, history
 // reprojection, neighbourhood clamp, luminance-weighted blend against fireflies); Salvi, "An Excursion in
 // Temporal Supersampling", GDC 2016 (variance clipping in YCoCg). History is read with a Catmull-Rom
@@ -364,6 +371,12 @@ const TAA_FRAG = /* glsl */ `
   }
 `
 
+// The same pass for a night of ten thousand lit windows two or three pixels across, whose edges came and went with the jitter:
+// a wider box, more of the history kept outside it, and (`jitter`) a shorter step from frame to frame.
+const steadier = ({ box, keep, past }) => TAA_FRAG
+  .replace('const float width = 1.8;', `const float width = ${box.toFixed(2)};`)
+  .replace('0.60 * (1.0 - smoothstep(0.06, 0.22, delta))', `${keep.toFixed(2)} * (1.0 - smoothstep(${past.map((v) => v.toFixed(2)).join(', ')}, delta))`)
+
 // Bloom: Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", Advances 2014. The
 // 13-tap downsample (with Karis's average on the first level, against fireflies) and the 3x3 tent
 // upsample, summed down the chain. No threshold: a few percent of the whole image, as a lens scatters.
@@ -457,12 +470,13 @@ const HALTON = (i, b) => {
 }
 
 export class Pipeline {
-  constructor(renderer, atmosphere, { near = false, taa = true, bloom = true, ssr = true, smallReflection = false, shaftSteps = 8, sky = '' } = {}) {
+  constructor(renderer, atmosphere, { near = false, taa = true, bloom = true, ssr = true, smallReflection = false, shaftSteps = 8, sky = '', lowCloud = null, steady = null } = {}) {
     this.renderer = renderer
     this.atmosphere = atmosphere
     this.ssr = ssr
     this.reflectionScale = smallReflection ? 0.5 : 1
     this.taa = taa
+    this.wobble = steady?.jitter ?? 1
     this.bloomOn = bloom
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
     this.quadScene = new THREE.Scene()
@@ -471,7 +485,8 @@ export class Pipeline {
     this.quadScene.add(this.quad)
     const mat = (frag, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra })
     this.copy = mat(COPY_FRAG, { tColor: { value: null }, tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() } })
-    this.ap = mat(`#define SHAFT_STEPS ${shaftSteps}\n` + (near ? '#define NEAR_CITY\n' + sky + AP_FRAG : AP_FRAG), {
+    this.ap = mat(`#define SHAFT_STEPS ${shaftSteps}\n` + (near ? '#define NEAR_CITY\n' + sky + (lowCloud ? cloudOnHills(lowCloud, shaftSteps < 8 ? 5 : 10) : AP_FRAG) : AP_FRAG), {
+      ...(lowCloud ? { uLowCloud: { value: new THREE.Vector2(2500, 0) } } : {}),
       tColor: { value: null },
       tDepth: { value: null },
       uInvProj: { value: new THREE.Matrix4() },
@@ -506,7 +521,7 @@ export class Pipeline {
       uProj11: { value: 1 },
       uNoise: { value: 0 },
     })
-    this.taaMat = mat(near ? '#define NEAR_CITY\n' + TAA_FRAG : TAA_FRAG, { tColor: { value: null }, tHistory: { value: null }, tDepth: { value: null }, uInvViewProj: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uReset: { value: 1 }, uAlpha: { value: near ? 0.07 : 0.1 }, pivot: { value: 8 } })
+    this.taaMat = mat(near ? '#define NEAR_CITY\n' + (steady ? steadier(steady) : TAA_FRAG) : TAA_FRAG, { tColor: { value: null }, tHistory: { value: null }, tDepth: { value: null }, uInvViewProj: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uReset: { value: 1 }, uAlpha: { value: near ? 0.07 : 0.1 }, pivot: { value: 8 } })
     this.down = mat(DOWN_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } })
     this.up = mat(UP_FRAG, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() } })
     this.final = mat(FINAL_FRAG, {
@@ -570,8 +585,8 @@ export class Pipeline {
     this.unjittered.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     if (!this.taa) return
     const i = (this.frame % 16) + 1
-    const jx = HALTON(i, 2) - 0.5
-    const jy = HALTON(i, 3) - 0.5
+    const jx = (HALTON(i, 2) - 0.5) * this.wobble
+    const jy = (HALTON(i, 3) - 0.5) * this.wobble
     camera.projectionMatrix.elements[8] += (2 * jx) / this.size.x
     camera.projectionMatrix.elements[9] += (2 * jy) / this.size.y
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
@@ -631,6 +646,7 @@ export class Pipeline {
       }
       ap.uCoastal.value = look.coastal ? 1 : 0
       ap.uWeather.value.set(look.clouds ? l.cover : 0, look.glare ?? 0, l.alt, l.fog)
+      if (l.lowCloud) ap.uLowCloud?.value.set(l.lowCloud[0], look.clouds ? l.lowCloud[1] : 0)
       ap.uTrueSun.value.fromArray(l.sunTrue)
       ap.uIncident.value = 1 / look.exposure
       ap.uDrift.value.fromArray(l.cloudShift).multiplyScalar(0.22)

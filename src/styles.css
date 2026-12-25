@@ -976,6 +976,7 @@ button {
 .city-type.is-open .cities { visibility: hidden; }
 .cities__item {
   position: relative;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 0.5rem;
   border: 0;
@@ -1137,7 +1138,7 @@ button {
 @media (max-height: 840px) and (min-width: 480px) and (max-width: 930px) {
   .city-type:has(.credit--tokyo) .wordmark { top: calc(8px + env(safe-area-inset-top)); }
   .city-type:has(.credit--tokyo) .cities {
-    top: calc(58px + env(safe-area-inset-top));
+    top: calc(61px + env(safe-area-inset-top));
     left: var(--left);
     transform: none;
     gap: 0.55rem;
@@ -1165,7 +1166,7 @@ button {
 /* The longer elevation credit wraps to two lines on phones. Keep the
    arch clear of the city row on short landscape screens. */
 @media (max-width: 540px) {
-  :is(.credit--sydney,.credit--mecca) { top: calc(12px + env(safe-area-inset-top)); line-height: 1.25; }
+  :is(.credit--sydney,.credit--mecca,.credit--hong-kong) { top: calc(12px + env(safe-area-inset-top)); line-height: 1.25; }
 }
 @media (min-width: 480px) and (max-width: 640px) {
   .city-type:has(.credit--tokyo) .cities { gap: 0.1rem; }
@@ -1186,30 +1187,52 @@ button {
   }
 }
 
-/* Six names on one line, with the existing 44px touch height. */
+/* Seven names on one line, with the existing 44px touch height. A phone is too narrow for all of them at a size
+   that reads: there the row scrolls, fades out where a name is cut, and centres the chosen city (CityPanel.jsx). */
 @media (max-width: 1100px) {
   .cities { gap: 0.38rem; }
   .cities__item { padding-inline: 0.3rem; }
 }
 @media (max-width: 510px) {
-  .cities {
-    gap: 0;
-    width: min(96vw, 410px);
-    justify-content: space-between;
+  .cities, .city-type:has(.credit--tokyo) .cities {
+    left: 0;
+    right: 0;
+    width: auto;
+    transform: none;
+    gap: 0.2rem;
+    justify-content: flex-start;
+    padding-inline: calc(var(--left) - 0.4rem);
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, transparent, #000 var(--left), #000 calc(100% - var(--right)), transparent);
   }
-  .cities__item { min-width: 44px; padding-inline: 1px; font-size: clamp(13px, 3.85vw, 16px); }
+  .cities::-webkit-scrollbar { display: none; }
+  .cities__item, .city-type:has(.credit--tokyo) .cities__item { flex: none; min-width: 44px; padding-inline: 0.4rem; font-size: 0.95rem; }
+  .cities__item:focus-visible { outline-offset: -3px; }
+}
+/* Between the readout and "Forecast" on a short window there is not room for seven either: the same row, narrower. */
+@media (min-width: 540px) and (max-width: 760px) and (max-height: 680px) {
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities {
+    left: calc(var(--left) + 152px);
+    right: calc(var(--right) + 130px);
+    transform: none;
+    gap: 0;
+    justify-content: flex-start;
+    padding-inline: 1rem;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
+  }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities::-webkit-scrollbar { display: none; }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities__item { flex: none; padding-inline: 0.35rem; font-size: 0.95rem; }
 }
 @media (min-width: 540px) and (max-width: 639px) and (max-height: 680px) {
-  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities__item {
-    padding-inline: 0;
-    font-size: 13px;
-  }
+  .city-type:has(:is(.credit--sydney,.credit--mecca)) .cities { left: calc(var(--left) + 114px); right: calc(var(--right) + 84px); }
   .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-more { padding-inline: 10px; }
   .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-more svg { display: none; }
   .city-type:has(:is(.credit--sydney,.credit--mecca)) .wx-corner__deg { font-size: 2.35rem; }
-}
-@media (min-width: 480px) and (max-width: 510px) {
-  .city-type:has(.credit--tokyo) .cities { width: auto; }
 }
 @media (max-height: 520px) {
   .credit--mecca { top: calc(6px + env(safe-area-inset-top)); }
@@ -1220,4 +1243,12 @@ button {
 }
 @media (min-width: 480px) and (max-width: 510px) and (max-height: 800px) {
   .credit--tokyo { max-width: 52vw; }
+}
+/* Between the readout, wider than "Forecast", and "Forecast": the middle of what is left. */
+@media (min-width: 931px) and (max-width: 1100px) {
+  .cities { left: calc(50% + 2.2rem); }
+}
+/* The row clears the IFC's crown on the shortest windows. */
+@media (min-width: 511px) and (max-width: 640px) and (max-height: 350px) {
+  .city-type:has(.credit--hong-kong) .cities { top: calc(47px + env(safe-area-inset-top)); }
 }

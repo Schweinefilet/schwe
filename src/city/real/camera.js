@@ -31,6 +31,13 @@ export const FRAMES = {
     wide: { at: [-25, 178, -20], bearing: 168, elevation: 1, distance: 620, fov: 59 },
     tall: { at: [0, 140, -20], bearing: 177, elevation: 2, distance: 370, fov: 84 },
   },
+  // From 300 m over the harbour off Tsim Sha Tsui, looking south: the Convention Centre at the left, Central in the middle,
+  // the two towers of the IFC and the Peak at the right. Portrait turns to the right on the same spot and keeps the Bank of
+  // China, the IFC and the Peak.
+  'hong-kong': {
+    wide: { at: [-91, 168, -643], bearing: 189, elevation: 4.2, distance: 1800, fov: 46 },
+    tall: { at: [-597, 168, -483], bearing: 206, elevation: 4.2, distance: 1800, fov: 58 },
+  },
   // From above the Sumida's west bank: the river leads past both bridges to the horizon, Asahi and Skytree
   // stand clear of each other. Portrait moves west and up, over the surveyed blocks of the near bank, until the
   // bridges and Asahi stack beneath the tower.

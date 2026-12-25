@@ -885,3 +885,24 @@ clock's faces and crown are four green sources. The Kaaba went grey at noon beca
 
 The noon sky and the clock's halo in rain are fitted by eye, the halo without a photograph to check it against. In fog the tower stays a pale shape,
 though at the reading's visibility it would be gone.
+
+## 2026-12-25 — Hong Kong, the seventh city
+
+The [study](docs/hong-kong/rendering-research.md), [lighting](docs/hong-kong/lighting.md) and [register](docs/hong-kong/reference.md) have the details. The
+view looks south from over the harbour off Tsim Sha Tsui. It was chosen from eighteen rendered framings on four sides: it is recognised at once, works in all four lights and gives the night
+its reflections. The view below the Peak was better at noon and lost on its foreground and its dark harbour.
+
+**Data.** The user approved two Lands Department datasets, the Building layer and the 5 m terrain model, as an exception to OpenStreetMap-only geometry. The layer is live,
+so the fetched records are packed in the repository and everything is built from them. Overture has deleted the release the other cities used, so Hong Kong has a default of its own. The Government's terms ask for
+an indemnity, which the ODbL does not allow in a merged database. docs/assets.md says how the two are kept apart and which file is unclear.
+
+**Heights** are kept as levels above the sea, not as heights above ground: a tower stands on its podium and roofs keep their surveyed level.
+
+**Hand-made landmarks go into the city's model file,** not into code beside it. Both renderers, the shadows, the occlusion and the light volume then have them without further work.
+
+**Low cloud** on the Peak is an estimate from the reading: 125 m of height for each degree between temperature and dew point, and the forecast's low cloud for how much. Without all three readings there is none.
+
+**Decorative lights go out** at 22:00, 23:00 or midnight, the hours of the Government's voluntary charter. Which tower keeps which hour is not published, so it is dealt out by chance. The named landmarks keep the
+latest, and the Government's own offices the earliest. There is no light show, and no sign or lettering anywhere.
+
+**Seven names** do not fit a small phone, so the row scrolls to the chosen city. The text and the 44 px targets did not shrink.

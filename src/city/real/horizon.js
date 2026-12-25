@@ -173,8 +173,12 @@ export const HORIZON = /* glsl */ `
         vec3 beam = uSunL * (0.22 + 0.42*faced) / 3.141593 * mix(0.5,1.0,bright);
         lit += (1.0-storm) * beam * min(1.0, 1.15*uIncident/max(1e-6,max(beam.r,beam.g)));
         // (A thin cloud never darkens the bright air it stands in.)
-        lit = max(lit, dome*mix(1.0,1.12,bright));
         vec3 luma = vec3(0.2126,0.7152,0.0722);
+        #ifdef SKY_WHITE_CLOUD
+        lit *= max(1.0, mix(1.0,1.12,bright)*dot(dome,luma)/max(1e-6,dot(lit,luma)));
+        #else
+        lit = max(lit, dome*mix(1.0,1.12,bright));
+        #endif
         lit *= mix(1.0, max(1.0, 1.3*dot(dome,luma)/max(1e-6,dot(lit,luma))), high);
         // (Once the sun has left them, thin clouds are no brighter than the dusk they stand in.)
         lit = mix(lit, min(lit, dome*1.05), SKY_SPENT*(1.0-smoothstep(-1.0,5.0,uWeather.z)));

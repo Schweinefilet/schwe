@@ -23,15 +23,17 @@ import duckdb
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--city', required=True)
-ap.add_argument('--release', default='2026-10-21.0')
+ap.add_argument('--release')
 args = ap.parse_args()
+# Overture keeps its last two releases. Hong Kong was built from this one; the others' has been deleted since.
+args.release = args.release or ('2026-12-16.0' if args.city == 'hong-kong' else '2026-10-21.0')
 
 # The box the site's views can see (src/city/cities.js: from the south-west, up to about 26 km from the
 # camera), generously: lon/lat.
 # Paris: from over Saint-Cloud east-north-east past the Eiffel Tower to Montreuil (cities.js).
 # London: from over Putney east-north-east to the Isle of Dogs (the wide view) and from over Greenwich west
 # (the tall one).
-BOXES = {'mecca': (39.71, 21.315, 39.94, 21.53), 'sydney': (151.03, -33.96, 151.29, -33.70), 'new-york': (-74.13, 40.62, -73.84, 40.87), 'paris': (2.17, 48.80, 2.53, 48.95), 'tokyo': (139.73, 35.63, 140.005, 35.80), 'london': (-0.28, 51.46, 0.13, 51.61)}
+BOXES = {'hong-kong': (114.03, 22.19, 114.30, 22.41), 'mecca': (39.71, 21.315, 39.94, 21.53), 'sydney': (151.03, -33.96, 151.29, -33.70), 'new-york': (-74.13, 40.62, -73.84, 40.87), 'paris': (2.17, 48.80, 2.53, 48.95), 'tokyo': (139.73, 35.63, 140.005, 35.80), 'london': (-0.28, 51.46, 0.13, 51.61)}
 xmin, ymin, xmax, ymax = BOXES[args.city]
 
 con = duckdb.connect()
@@ -49,7 +51,7 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
-order = ' ORDER BY id' if args.city in ('sydney', 'mecca') else ''
+order = ' ORDER BY id' if args.city in ('sydney', 'mecca', 'hong-kong') else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 polys = "ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"
 out = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'models')

@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import { NIGHTS, cityClock, patch, plasterUniforms } from '../plaster.js'
 import { CLOUDS_GLSL } from './clouds.js'
-import { wakes } from './fleet.js'
 import { MECCA } from './mecca.js'
 import { LIGHTS, isNear, lightGLSL, relight } from './cityLight.js'
 import { SYDNEY } from './sydney.js'
+import { HONG_KONG } from './hongKong.js'
 import { TOKYO } from './tokyo.js'
 import { LONDON_LIGHT, poolGLSL, EYE_LIGHT, LONDON_FACADE, LONDON_GLOW, LONDON_GROUND, LONDON_SELECT } from './london.js'
 import { NEW_YORK_GROUND, PARIS_DETAIL, PARIS_FACADE, PARIS_GLOW, PARIS_GROUND, PARIS_LIGHT } from './paris.js'
@@ -231,6 +231,7 @@ const LONDON_DETAIL = () => /* glsl */ `
 // fragment picks its material, what follows the night's light, its ground palette, and the surroundings'
 // relief march (the slab's height and its steps: the lower the view, the longer the slant through the slab).
 const CITY_GLSL = {
+  'hong-kong': HONG_KONG,
   mecca: MECCA,
   sydney: SYDNEY,
   tokyo: TOKYO,
@@ -350,7 +351,7 @@ const facadeApply = (city) => /* glsl */ `
   float along = dot(pc.xz, axis);
   float pitch = mix(6.0, 10.0, fract(vBake.y * 13.7));
   float footprint = max(0.001, dot(fwidth(pc.xz), abs(axis)));
-  float floorH = ${city === 'paris' ? '3.0' : city === 'tokyo' ? '3.2' : '3.65'};
+  float floorH = ${CITY_GLSL[city].storey ?? (city === 'paris' ? '3.0' : city === 'tokyo' ? '3.2' : '3.65')};
   float floorPx = fwidth(pc.y) / floorH;
   float level = pc.y / floorH;
   float sill = pulse(level + 0.04, floorPx, 0.23);
@@ -710,7 +711,7 @@ const groundApply = (city) => /* glsl */ `
   vec4 ctx = texture2D(uContext, cuv) * ctxWeight(cuv);
   groundMap = onTop > 0.5 ? texture2D(uGround, plinthUv).rg : vec2(0.6, ctx.r);
   vec2 cover = onTop > 0.5 ? texture2D(uCover, plinthUv).rg : vec2(ctx.b, 0.0);
-  float water = ${city === 'sydney' ? 'onTop > 0.5 ? shoreline(groundMap.g) : groundMap.g' : 'groundMap.g'};${city === 'sydney' ? '\n  shoreN = onTop > 0.5 ? normalize(inverseTransformDirection(normalize(vNormal), viewMatrix)) : vec3(0.0, 1.0, 0.0);' : ''}
+  float water = ${LIGHTS[city]?.harbour ? 'onTop > 0.5 ? shoreline(groundMap.g) : groundMap.g' : 'groundMap.g'};${LIGHTS[city]?.harbour ? `\n  shoreN = ${LIGHTS[city].hills ? '' : 'onTop > 0.5 ? '}normalize(inverseTransformDirection(normalize(vNormal), viewMatrix))${LIGHTS[city].hills ? '' : ' : vec3(0.0, 1.0, 0.0)'};` : ''}
   waterF = water;
   float land = 1.0 - water;
   // Land: asphalt in the narrow streets, lighter paving where it opens out; parks (November's olive and
@@ -724,7 +725,7 @@ const groundApply = (city) => /* glsl */ `
   float trees = max(clamp(cover.g, 0.0, 1.0), green * smoothstep(0.45, 0.75, vnoise(vWorld.xz / 14.0 + 3.0)) * 0.8);
   vec3 landC = mix(mix(paving, grass, green), canopy, trees);
   float landR = mix(mix(0.9, 0.95, green), 0.95, trees);
-  ${city === "mecca" ? "rockNormal=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix));" : ""}
+  ${CITY_GLSL[city].slope ?? ''}
   palLand(landC, landR, vWorld.xz, open, max(green, trees), uWetness);
   ctxRoof = 0.0;
   ctxShade = 1.0;
@@ -738,9 +739,14 @@ const groundApply = (city) => /* glsl */ `
     // slant: a lower slab (their fabric is four to six storeys) and more steps keep each step near a texel.)
     const float RELIEF = ${CITY_GLSL[city].relief[0]};
     vec3 V = normalize(vWorld - cameraPosition);
-    vec3 ps = vWorld - V * (RELIEF / max(-V.y, 0.05));
+    ${LIGHTS[city]?.steep ? `// On a hillside the ray closes with the ground as fast as it falls and the slope climbs to meet it. Heights are counted
+    // from the slope itself: from a level through the point, every villa's wall ran on up the hill behind it.
+    float closing = -V.y - dot(shoreN.xz, V.xz) / max(shoreN.y, 0.2);
+    vec3 ps = vWorld - V * (RELIEF / max(closing, 0.05));
     vec3 pe = vWorld;
-    ${city === 'mecca' ? 'ps.y -= vWorld.y; pe.y = 0.;' : ''}
+    ps.y = RELIEF * clamp(closing / 0.05, 0., 1.); pe.y = 0.;` : `vec3 ps = vWorld - V * (RELIEF / max(-V.y, 0.05));
+    vec3 pe = vWorld;
+    ${LIGHTS[city]?.hills ? 'ps.y -= vWorld.y; pe.y = 0.;' : ''}`}
     vec3 hit = pe;
     float hitH = 0.0;
     float prevH = 0.0;
@@ -780,7 +786,7 @@ const groundApply = (city) => /* glsl */ `
     float storey = pulse(hit.y / 3.0, fwidth(hit.y / 3.0), 0.5);
     brick = mix(brick, vec3(0.035), 0.3 * storey) * mix(0.82, 1.0, smoothstep(0.0, 12.0, hit.y));
     vec3 grassC = vec3(0.11, 0.115, 0.06) * mix(0.8, 1.2, vnoise(hit.xz / 9.0));
-    vec3 groundC = mix(${city === 'mecca' ? 'mix(landC,street,closeIn)' : 'street'}, grassC, hc.b);
+    vec3 groundC = ${CITY_GLSL[city].country ?? 'mix(street, grassC, hc.b)'};
     landC = mix(mix(groundC, roof, roofs), brick, wall);
     landR = mix(mix(0.9, 0.85, roofs), 0.85, wall);
     // The wall's normal: down the height field's slope, level.
@@ -864,17 +870,17 @@ const groundApply = (city) => /* glsl */ `
     waterC += vec3(0.24)*wake*grain;
     waveRough += wake*0.13;
   }`}
-  ${city === 'sydney' ? SYDNEY.waves : ''}
-  ${city === 'mecca' ? MECCA.marble : ''}
+  ${CITY_GLSL[city].waves ?? ''}
+  ${CITY_GLSL[city].marble ?? ''}
   diffuseColor.rgb = mix(landC, waterC, water);
   roughnessFactor = mix(landR, waveRough, water);
   metalnessFactor = 0.0;
   ssrRough = roughnessFactor;
   // The surface normal: waves on the water, flat elsewhere.
-  vec3 nW = normalize(mix(onTop > 0.5 ? ${city === 'sydney' ? 'shoreN' : 'vec3(0.0, 1.0, 0.0)'} : ctxNormal, wvn, water));
-  ${city === 'mecca' ? 'if(ctxWall<0.5) nW = rockNormal;' : ''}
+  vec3 nW = normalize(mix(onTop > 0.5 ? ${LIGHTS[city]?.harbour ? 'shoreN' : 'vec3(0.0, 1.0, 0.0)'} : ctxNormal, wvn, water));
+  ${CITY_GLSL[city].facing ?? ''}
   normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
-  ${isNear(city) ? 'nyP = onTop > 0.5 ? vWorld - uOrigin : vec3(ctxHit.x, ctxHitY' + (city === 'mecca' ? ' + vWorld.y' : '') + ', ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
+  ${isNear(city) ? 'nyP = onTop > 0.5 ? vWorld - uOrigin : vec3(ctxHit.x, ctxHitY' + (LIGHTS[city].hills ? ' + vWorld.y' : '') + ', ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
   ${city === 'new-york' ? 'nyP = onTop > 0.5 ? vWorld : vec3(ctxHit.x, ctxHitY, ctxHit.y); nyN = mix(nW, vec3(0.0, 1.0, 0.0), water);' : ''}
   ${isNear(city) && !CITY_GLSL[city].banks ? `
   if (water > 0.1 && uNight>0.004) {
@@ -926,7 +932,7 @@ const groundApply = (city) => /* glsl */ `
     vec3 lamps = palStreetLamp(vWorld.xz - uOrigin.xz);
     totalEmissiveRadiance += uNight * water * (vec3(0.002, 0.004, 0.008) + lamps * bank * (0.018 + 0.39 * sparkle));
   }`}
-  ${city === 'sydney' ? SYDNEY.reflection : city === 'new-york' || city === 'tokyo' || city === 'mecca' ? '' : `
+  ${city !== 'paris' && city !== 'london' ? '' : `
   // The silhouette of each illuminated span breaks into individual streaks.
   // Use the bridge axis in local space, including when SSR is disabled.
   if (water>0.1 && uNight>0.004) {
@@ -983,7 +989,9 @@ const groundApply = (city) => /* glsl */ `
 // reflection far up or down and hardly sideways (2 sigma against 2 sigma sin 8 degrees): each lit window becomes a
 // long upright streak, cut into dashes by crests that lie across the view (Minnaert, "The Nature of Light and
 // Colour in the Open Air", on glitter paths). Two crests a pixel, the same from frame to frame but for their drift.
-const WATER_STREAKS = (smear) => /* glsl */ `
+// `lean`: how far each of the two crests leans on average, as a share of its swing, and how wide it swings: from high over the
+// water only the facets that lean well away from the lens mirror the city's lower floors.
+const WATER_STREAKS = (smear, [lean1, lean2, swing] = ['0.62', '0.5', 'clamp(uWindSpeed * 0.04, 0.07, 0.2)']) => /* glsl */ `
     vec3 R2 = R;
     if (waterF > 0.5 && uNight > 0.01) {
       vec2 fwd = normalize(vWorld.xz - cameraPosition.xz);
@@ -1002,9 +1010,9 @@ const WATER_STREAKS = (smear) => /* glsl */ `
       s1 = mix(0.5, s1, 1.0 / o1);
       s2 = mix(0.5, s2, 1.0 / o2);
       float s3 = vnoise(vec2(at.x / 17.0 + 7.0, at.y / 23.0 + uTime * 0.1)) - 0.5;
-      float amp = clamp(uWindSpeed * 0.04, 0.07, 0.2);
-      vec3 n1 = normalize(vec3(fwd.x, 0.0, fwd.y) * (s1 - 0.62) * amp + vec3(side.x, 0.0, side.y) * s3 * 0.05 + vec3(0.0, 1.0, 0.0));
-      vec3 n2 = normalize(vec3(fwd.x, 0.0, fwd.y) * (s2 - 0.5) * amp * 1.9 - vec3(side.x, 0.0, side.y) * s3 * 0.05 + vec3(0.0, 1.0, 0.0));
+      float amp = ${swing};
+      vec3 n1 = normalize(vec3(fwd.x, 0.0, fwd.y) * (s1 - ${lean1}) * amp + vec3(side.x, 0.0, side.y) * s3 * 0.05 + vec3(0.0, 1.0, 0.0));
+      vec3 n2 = normalize(vec3(fwd.x, 0.0, fwd.y) * (s2 - ${lean2}) * amp * 1.9 - vec3(side.x, 0.0, side.y) * s3 * 0.05 + vec3(0.0, 1.0, 0.0));
       ${smear ? `
       // The ripples too small to draw soften the patches those two crests make.
       vec3 fine = vec3(fwd.x, 0.0, fwd.y) * (xi.x + xi.y - 1.0) * ${smear[0]} + vec3(side.x, 0.0, side.y) * (xi.x - xi.y) * ${smear[1]};
@@ -1039,14 +1047,14 @@ const groundSsr = (city) => /* glsl */ `
       vec3 along = (viewMatrix * vec4(away.x,0.0,away.y,0.0)).xyz;
       R = reflect(-Vv, normalize(mix(up, normal, 0.3) + along * (xi.x + xi.y - 1.0) * ${LIGHTS[city].smear ? `${LIGHTS[city].smear[0]} + normalize(cross(up, along)) * (xi.x - xi.y) * ${LIGHTS[city].smear[1]}` : '0.045'}));
     }` : ''}
-    ${LIGHTS[city] ? WATER_STREAKS(LIGHTS[city].smear) : ''}
+    ${LIGHTS[city] ? WATER_STREAKS(LIGHTS[city].smear, LIGHTS[city].streaks?.lean) : ''}
     vec4 hit = ssr(Pv, R, hash21(gl_FragCoord.xy * 0.71 + uFrame * 3.1));
     // Night highlights are narrow. Give the resolved waves a second, less
     // scattered ray so the bright windows leave broken streaks along the shore.
-    radiance = mix(radiance, hit.rgb, hit.a${isNear(city) ? ' * mix(1.0, 0.46 + 0.26 * uNight, waterF)' : ''});
-    if (waterF > 0.5 && uNight > 0.01 ${city === 'sydney' ? '&& uSsr > 0.9' : ''}) {
+    radiance = mix(radiance, hit.rgb, hit.a${isNear(city) ? ` * mix(1.0, 0.46 + ${LIGHTS[city].streaks?.first ?? '0.26'} * uNight, waterF)` : ''});
+    if (waterF > 0.5 && uNight > 0.01 ${LIGHTS[city]?.harbour ? '&& uSsr > 0.9' : ''}) {
       vec4 nearMirror = ssr(Pv, ${LIGHTS[city] ? 'R2' : 'reflect(-Vv, normal)'}, xi.y);
-      radiance += nearMirror.rgb * nearMirror.a * uNight * ${isNear(city) ? '0.57' : city === 'new-york' ? '3.4' : '1.5'};
+      radiance += nearMirror.rgb * nearMirror.a * uNight * ${isNear(city) ? LIGHTS[city].streaks?.second ?? '0.57' : city === 'new-york' ? '3.4' : '1.5'};
     }
   }
 `
@@ -1073,7 +1081,7 @@ export function realGroundMaterial(ground, cover, context, { id, halfLength, hal
   m.userData.uniforms = {
     uGround: { value: ground },
     uCover: { value: cover },
-    ...(id === 'sydney' ? { uWakes: { value: wakes } } : {}),
+    ...(CITY_GLSL[id].wakes ? { uWakes: { value: CITY_GLSL[id].wakes } } : {}),
     uContext: { value: context.texture },
     uCtxBox: { value: new THREE.Vector4(context.box.x0, context.box.x1, context.box.z0, context.box.z1) },
     uHalf: { value: new THREE.Vector2(halfLength, halfWidth) },

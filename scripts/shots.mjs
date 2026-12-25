@@ -59,6 +59,14 @@ export const SHOTS_BY_CITY = {
     // The sun straight overhead, 28 May; two in the morning; and the snow that never comes.
     ['zenith','09:18','clear','05-28'], ['late-night','23:00','clear','12-16'], ['snow','09:16','snow'],
   ].map(([name,time,wx='clear',day='12-17'])=>({name,at:`2026-${day}T${time}:00Z`,wx})),
+  // Sun heights in docs/hong-kong/goal.md, section 7. Rain and low cloud are a summer's and a spring's.
+  'hong-kong': [
+    ['sunrise', '12-20T23:20'], ['morning', '12-21T01:00'], ['noon', '12-21T04:21'], ['afternoon', '12-21T07:30'], ['golden', '12-21T09:15'],
+    ['sunset', '12-21T09:38'], ['blue-hour', '12-21T10:05'], ['night', '12-21T12:30'], ['late-night', '12-21T18:00'],
+    ['overhead', '07-10T04:26'], ['summer-noon', '06-21T04:25'], ['summer-golden', '06-21T10:35'], ['summer-morning', '06-20T22:40'],
+    ['overcast', '12-21T04:21', 'overcast'], ['rain', '06-21T06:00', 'rain'], ['night-rain', '06-21T12:45', 'heavy'], ['fog', '03-10T02:00', 'fog'],
+    ['low-cloud', '03-10T02:00', 'low-cloud'], ['low-cloud-night', '03-10T12:30', 'low-cloud'], ['peak-cap', '03-10T06:30', 'peak-cap'], ['snow', '12-21T04:21', 'snow'],
+  ].map(([name, at, wx = 'clear']) => ({ name, at: `2026-${at}:00Z`, wx })),
   sydney: [
     // (Just clear of the hills: at 18:47 the sun is still behind them and nothing in the picture is lit by it.)
     { name: 'sunrise', at: '2026-12-15T18:55:00Z', wx: 'clear' },
@@ -133,9 +141,23 @@ const CURRENT = {
   rain: { weather_code: 63, cloud_cover: 100, rain: 1.1, showers: 0, snowfall: 0, visibility: 12000, wind_speed_10m: 22, wind_direction_10m: 70, temperature_2m: 8, apparent_temperature: 4, relative_humidity_2m: 94, dew_point_2m: 7, precipitation: 1.1, pressure_msl: 1004, wind_gusts_10m: 40, uv_index: 0, is_day: 1 },
 }
 
+// The fixtures are a northern November's; Hong Kong's air is warmer and damper.
+const HARBOUR = {
+  clear: { temperature_2m: 19, apparent_temperature: 18, dew_point_2m: 9, cloud_cover_low: 3 },
+  overcast: { temperature_2m: 18, apparent_temperature: 17, dew_point_2m: 11, relative_humidity_2m: 64, cloud_cover_low: 15 },
+  rain: { temperature_2m: 27, apparent_temperature: 31, dew_point_2m: 22, cloud_cover_low: 60 },
+  heavy: { temperature_2m: 27, apparent_temperature: 32, dew_point_2m: 22, cloud_cover_low: 70 },
+  fog: { temperature_2m: 17, apparent_temperature: 17, dew_point_2m: 16.8, cloud_cover_low: 100 },
+  'low-cloud': { temperature_2m: 18, apparent_temperature: 18, dew_point_2m: 15.4, cloud_cover_low: 85 },
+  'peak-cap': { temperature_2m: 20, apparent_temperature: 20, dew_point_2m: 16.9, cloud_cover_low: 45 },
+  snow: { cloud_cover_low: 40, dew_point_2m: -6 },
+}
+
 CURRENT.heavy = { ...CURRENT.rain, rain: 4, precipitation: 4, weather_code: 65, visibility: 3200 }
 CURRENT.snow = { ...CURRENT.overcast, weather_code: 73, snowfall: 0.6, temperature_2m: -1, apparent_temperature: -5, visibility: 5500 }
 CURRENT.fog = { ...CURRENT.overcast, weather_code: 45, relative_humidity_2m: 99, visibility: 650 }
+CURRENT['low-cloud'] = { ...CURRENT.overcast, cloud_cover: 90, relative_humidity_2m: 85, visibility: 12000 }
+CURRENT['peak-cap'] = { ...CURRENT.clear, weather_code: 2, cloud_cover: 48, relative_humidity_2m: 82, visibility: 18000 }
 
 // The fixtures all fall in November, after the end of daylight saving.
 function forecast(at, wx, offset, zone) {
@@ -143,7 +165,7 @@ function forecast(at, wx, offset, zone) {
   const local = (d) => d.toISOString().slice(0, 16)
   const hours = Array.from({ length: 24 }, (_, i) => local(new Date(t.getTime() + i * 3600e3)))
   const days = Array.from({ length: 7 }, (_, i) => new Date(t.getTime() + i * 86400e3).toISOString().slice(0, 10))
-  const c = CURRENT[wx]
+  const c = { ...CURRENT[wx], ...(zone === 'HKT' ? HARBOUR[wx] : {}) }
   const curve = (base) => hours.map((_, i) => base + Math.round(3 * (Math.cos(i * Math.PI / 12) - 1)))
   const one = {
     elevation: 10,
@@ -156,9 +178,9 @@ function forecast(at, wx, offset, zone) {
     hourly: { time: hours, temperature_2m: curve(c.temperature_2m), apparent_temperature: curve(c.apparent_temperature), precipitation_probability: hours.map(() => (c.rain ? 90 : 0)), precipitation: hours.map(() => c.rain * 4), cloud_cover: hours.map(() => c.cloud_cover), relative_humidity_2m: hours.map(() => c.relative_humidity_2m), wind_speed_10m: hours.map(() => c.wind_speed_10m) },
     daily: { time: days, weather_code: days.map(() => c.weather_code), temperature_2m_max: days.map(() => 11), temperature_2m_min: days.map(() => 3), sunrise: days.map((d) => `${d}T06:50`), sunset: days.map((d) => `${d}T16:31`), daylight_duration: days.map(() => 34500), precipitation_sum: days.map(() => (c.rain ? 9 : 0)), precipitation_probability_max: days.map(() => (c.rain ? 90 : 0)), uv_index_max: days.map(() => 2), wind_speed_10m_max: days.map(() => 25) },
   }
-  if (zone === 'AST' || zone === 'JST' || zone === 'AEST' || zone === 'AEDT') {
+  if (zone === 'HKT' || zone === 'AST' || zone === 'JST' || zone === 'AEST' || zone === 'AEDT') {
     const clock = local(t).slice(11)
-    const solar = days.map((d) => getTimes(new Date(d + 'T03:00Z'), ...(zone === 'AST' ? [21.42249,39.8262] : zone === 'JST' ? [35.71, 139.803] : [-33.8568, 151.2153])))
+    const solar = days.map((d) => getTimes(new Date(d + 'T03:00Z'), ...(zone === 'HKT' ? [22.288, 114.1655] : zone === 'AST' ? [21.42249,39.8262] : zone === 'JST' ? [35.71, 139.803] : [-33.8568, 151.2153])))
     const zoned = (d) => local(new Date(+d + offset * 3600e3))
     one.daily.sunrise = solar.map((s) => zoned(s.sunrise))
     one.daily.sunset = solar.map((s) => zoned(s.sunset))
@@ -191,15 +213,15 @@ export async function fixtureRoutes(page, at, wx) {
   const sydney = new Intl.DateTimeFormat('en-AU', {timeZone: 'Australia/Sydney', timeZoneName: 'shortOffset'}).formatToParts(new Date(at))
   const offset = Number(sydney.find(p => p.type === 'timeZoneName').value.slice(3))
   const headers = { 'access-control-allow-origin': '*' }
-  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}, { current: { us_aqi: 32, pm2_5: 6 } }, { current: { us_aqi: 28, pm2_5: 5 } }, { current: {us_aqi: 44, pm2_5: 7} }], headers }))
-  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET'), forecast(at, wx, 9, 'JST'), forecast(at, wx, offset, offset === 11 ? 'AEDT' : 'AEST'), forecast(at,wx,3,'AST')], headers }))
+  await page.route(/air-quality-api\.open-meteo\.com/, (r) => r.fulfill({ json: [{}, {}, {}, { current: { us_aqi: 32, pm2_5: 6 } }, { current: { us_aqi: 28, pm2_5: 5 } }, { current: {us_aqi: 44, pm2_5: 7} }, { current: { us_aqi: 57, pm2_5: 14 } }], headers }))
+  await page.route(/[^-]api\.open-meteo\.com/, (r) => r.fulfill({ json: [forecast(at, wx, -5, 'EST'), forecast(at, wx, 0, 'GMT'), forecast(at, wx, 1, 'CET'), forecast(at, wx, 9, 'JST'), forecast(at, wx, offset, offset === 11 ? 'AEDT' : 'AEST'), forecast(at,wx,3,'AST'), forecast(at, wx, 8, 'HKT')], headers }))
 }
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined, headless: !HEADED, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization'] })
   for (const shot of SHOTS_BY_CITY[CITY]) {
-    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'june', 'twilight', 'late-night', 'winter-sunset', 'equinox', 'snow', 'fog', 'iki', 'miyabi', 'zenith'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
+    if (ONLY ? !ONLY.split(',').includes(shot.name) : ['sunrise', 'june', 'twilight', 'late-night', 'winter-sunset', 'equinox', 'snow', 'fog', 'iki', 'miyabi', 'zenith', 'overhead', 'summer-noon', 'summer-morning'].includes(shot.name) || (CITY === 'new-york' && shot.name === 'overcast')) continue
     const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: 'reduce' })
     const page = await ctx.newPage()
     const errors = []

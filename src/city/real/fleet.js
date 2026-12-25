@@ -21,8 +21,9 @@ const P = new THREE.Vector3(), V = new THREE.Vector3()
 
 // Where each vessel is at time t, into `out` (x, z, heading x, heading z). Headings keep their length at
 // the turns: a double-ended ferry does not swing round, and the taxi waits before it leaves.
-export function fleetAt(t, out, headings = []) {
-  FLEET.forEach((boat, i) => {
+export const fleetAt = (t, out, headings) => sail(FLEET, t, out, headings)
+export function sail(fleet, t, out, headings = []) {
+  fleet.forEach((boat, i) => {
     const a = t * boat.rate + boat.phase
     let speed = 1, hx, hz
     if (boat.route) {
@@ -39,8 +40,8 @@ export function fleetAt(t, out, headings = []) {
     }
     const way = boat.wake * speed
     out[i].set(P.x, P.z, hx * way, hz * way)
-    // The bow points the way it goes, except on the double-ended ferry, whose ends are alike.
-    const ahead = boat.kind === 'freshwater' || speed >= 0 ? 1 : -1
+    // The bow points the way it goes, except on the double-ended ferries, whose ends are alike.
+    const ahead = boat.kind === 'freshwater' || boat.kind === 'star' || speed >= 0 ? 1 : -1
     headings[i] = Math.atan2(hx * ahead, hz * ahead)
   })
   return headings

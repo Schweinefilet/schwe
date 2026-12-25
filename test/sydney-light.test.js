@@ -86,20 +86,20 @@ test('glitter columns hang from their lamps after dark, follow the vessels, and 
   columns.dispose()
 })
 
-test('the open sky’s settings leave Tokyo as it was, and only Sydney spins its shadow noise and breaks up its glitter', () => {
+test('the open sky’s settings leave Tokyo as it was, and only the two harbours spin their shadow noise and break up their glitter', () => {
   const [tokyo, sydney] = ['tokyo', 'sydney'].map(skySettings)
   assert.match(tokyo, /SKY_TALLER 0\.0/)
   assert.match(tokyo, /SKY_SPENT 0\.0/)
   assert.match(tokyo, /SKY_NEAREST 1450\.0/)
   assert.notEqual(tokyo, sydney)
-  assert.deepEqual(Object.keys(LIGHTS).filter((id) => LIGHTS[id].smear), ['sydney'])
+  assert.deepEqual(Object.keys(LIGHTS).filter((id) => LIGHTS[id].smear), ['sydney', 'hong-kong'])
   assert.match(real('materials.js'), /LIGHTS\[id\]\.smear \? '#define SHADOW_SPIN uFrame/)
 })
 
-test('mirrored rays are given up only above everything that stands in Sydney, and in no other city', () => {
+test('mirrored rays are given up only above everything that stands round the two harbours, and in no other city', () => {
   const { ceiling, near } = LIGHTS.sydney
   assert.ok(ceiling > near.top && ceiling > 310, 'above the shadow map’s box and the tallest spire in the model, 310 m')
-  assert.deepEqual(Object.keys(LIGHTS).filter((id) => LIGHTS[id].ceiling), ['sydney'])
+  assert.deepEqual(Object.keys(LIGHTS).filter((id) => LIGHTS[id].ceiling), ['sydney', 'hong-kong'])
 })
 
 test('the views of single light terms are for development only', () => {

@@ -1,5 +1,6 @@
 import { precinct } from './real/precinct.js'
 import { meccaTops } from './mecca.js'
+import { hongKongTops } from './hongKong.js'
 import { opera } from './real/opera.js'
 import { harbourBridge } from './real/harbourBridge.js'
 import { useEffect, useMemo, useRef } from 'react'
@@ -12,7 +13,7 @@ import { londonTops } from './london.js'
 import { cityGeometry, workshop } from './real/architecture.js'
 import { skytree } from './real/skytree.js'
 import { asahi } from './real/sumida.js'
-import { elevation, harbourGround, valleyGround } from './real/terrain.js'
+import { elevation, landGround } from './real/terrain.js'
 import { sydneyTops } from './sydney.js'
 import { tokyoTops } from './tokyo.js'
 import { parisTops } from './paris.js'
@@ -24,7 +25,7 @@ import { obstructionLights, splitByFlags } from './solids.js'
 export const PLINTH_DEPTH = 130 // the slab's thickness in the model's metres: about 3 cm at 1:5000
 
 // What each city's night needs to know about its buildings (solids.js), worked out once at load.
-const TOPS = { mecca: meccaTops, 'new-york': newYorkTops, london: londonTops, paris: parisTops, tokyo: tokyoTops, sydney: sydneyTops }
+const TOPS = { 'hong-kong': hongKongTops, mecca: meccaTops, 'new-york': newYorkTops, london: londonTops, paris: parisTops, tokyo: tokyoTops, sydney: sydneyTops }
 
 // The file's one mesh, kept under its own node: its positions are quantized, and the node's transform
 // is what turns them back into metres. Its attributes are set up once (the photoreal New York shares it).
@@ -139,7 +140,7 @@ export default function Maquette({ city, onReady }) {
     mesh.current.frustumCulled = frames.current > 3
   })
 
-  const relief = useMemo(() => city.id === 'mecca' ? valleyGround(elevation(scene), PLINTH_DEPTH) : city.id === 'sydney' ? harbourGround(elevation(scene), PLINTH_DEPTH) : null, [city, scene])
+  const relief = useMemo(() => scene.userData.relief ? landGround(city.id, elevation(scene), PLINTH_DEPTH) : null, [city, scene])
   useEffect(() => () => relief?.dispose(), [relief])
   const turn = Math.PI / 2 - (city.axisBearing * Math.PI) / 180
   return (

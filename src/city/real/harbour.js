@@ -8,7 +8,7 @@ const CREAM = 0xf0e6c8, GREEN = 0x0f4a38, OCHRE = 0xd79b2c, GLASS = 0x1d2a2e
 const CABIN = [1.7, 1.16, 0.55], LAMP = [3.2, 2.6, 1.9]
 
 // A hull from its half-width at stations along its length, with a deck: `rise` lifts the ends.
-function hull(stations, depth) {
+export function hull(stations, depth) {
   const right = stations.map(([z, w]) => new THREE.Vector2(w, -z))
   const left = [...stations].reverse().map(([z, w]) => new THREE.Vector2(-w, -z))
   return new THREE.ExtrudeGeometry(new THREE.Shape([...right, ...left]), { depth, bevelEnabled: false }).rotateX(-Math.PI / 2)

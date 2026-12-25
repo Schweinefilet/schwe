@@ -9,7 +9,7 @@ import * as THREE from 'three'
 
 // `classify({ x, z, y, seed, lit, axis, length })` gets a solid's peak (the middle of its highest vertices,
 // in the model's metres: x east, z south; y its top), its seed (0..255), what it does after dark (the
-// bake's b: 1 windows, 0.5 floodlit, 0 neither) and, with `axes`, the direction of its footprint's long
+// bake's b: 1 windows, 0.5 floodlit, 0 neither), what it is (the bake's a, Hong Kong only: `code`) and, with `axes`, the direction of its footprint's long
 // side (radians from the x axis, 0..pi), that side's length and the middle of all its vertices (cx, cz). It returns { flags, kind }: flags is a
 // landmark number (1..15, 0 for none) plus 16 times the city's own bits, kind four bytes.
 // Returns the vertex attributes (top: its solid's top and flags; kind) and the roofs at or above
@@ -74,7 +74,7 @@ export function buildingTops(geometry, matrix, classify, { lightsAbove = Infinit
   const flags = new Map()
   const kind = new Map()
   for (const [r, p] of peaks) {
-    const s = { x: p.x / p.k, z: p.z / p.k, y: p.y, seed: Math.round(bake.getY(r) * 255), lit: bake.getZ(r), axis: 0, length: 0, cx: 0, cz: 0 }
+    const s = { x: p.x / p.k, z: p.z / p.k, y: p.y, seed: Math.round(bake.getY(r) * 255), lit: bake.getZ(r), code: Math.round((bake.itemSize > 3 ? bake.getW(r) : 1) * 255), axis: 0, length: 0, cx: 0, cz: 0 }
     if (moments) {
       const [k, sx, sz, sxx, szz, sxz] = moments.get(r)
       const cxx = sxx / k - (sx / k) ** 2

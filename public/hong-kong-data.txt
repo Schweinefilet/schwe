@@ -1,0 +1,27 @@
+Hong Kong building and terrain data
+
+Building outlines, base heights and top heights: the Building layer of the Lands Department, The Government of the Hong Kong
+Special Administrative Region ("the Government"), from the Common Spatial Data Infrastructure (CSDI) Portal.
+Snapshot of 25 December 2026.
+https://portal.csdi.gov.hk
+
+Terrain: the 5 m Digital Terrain Model of the Lands Department, the Government (2019), also listed on DATA.GOV.HK.
+https://data.gov.hk/en-data/dataset/hk-landsd-openmap-5m-grid-dtm
+
+The Government owns the intellectual property rights in these data and in all copies of them. They are used, adapted and
+passed on here under the terms of the CSDI Portal and of DATA.GOV.HK, which allow this free of charge, for commercial and
+non-commercial purposes, on condition that the source is named, that ownership is acknowledged, and that whoever uses the data
+indemnifies the Government against claims arising from that use. The same conditions fall on anyone who copies them from here.
+https://portal.csdi.gov.hk/csdi-webpage/doc/TNC
+https://data.gov.hk/en/terms-and-conditions
+
+The data come "as is". The Government does not endorse this site and is not responsible for it.
+
+What was changed: heights were set above mean sea level, outlines simplified and joined, some landmarks replaced by models made
+by hand, and the terrain cleared of flyovers, smoothed and resampled. The model is a picture, not a survey. Do not use it to
+measure, build or navigate.
+
+Roads, water, piers, bridges and parks, and the buildings outside the model's square:
+(c) OpenStreetMap contributors and Overture Maps Foundation, ODbL
+https://www.openstreetmap.org/copyright
+https://overturemaps.org/

@@ -23,8 +23,10 @@ import duckdb
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--city', required=True)
-ap.add_argument('--release', default='2026-10-21.0')
+ap.add_argument('--release')
 args = ap.parse_args()
+# Overture keeps its last two releases. Hong Kong was built from this one; the others' has been deleted since.
+args.release = args.release or ('2026-12-16.0' if args.city == 'hong-kong' else '2026-10-21.0')
 
 here = os.path.dirname(__file__)
 spec = json.load(open(os.path.join(here, '..', '..', 'src', 'content', 'models.json')))[args.city]
@@ -52,7 +54,7 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
-order = ' ORDER BY id' if args.city in ('sydney', 'mecca') else ''
+order = ' ORDER BY id' if args.city in ('sydney', 'mecca', 'hong-kong') else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 polys = "ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')"
 

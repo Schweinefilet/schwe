@@ -36,6 +36,11 @@ const VIEWS = {
     wide: { at: [-65, 228, -140], bearing: 157, elevation: 19, distance: 8000, fov: 7.35 },
     tall: { at: [-45, 172, -145], bearing: 202, elevation: 24, distance: 8300, fov: 8.1 },
   },
+  'hong-kong': {
+    tz: 'Asia/Hong_Kong',
+    wide: { at: [-420, 150, -560], bearing: 200, elevation: 14, distance: 9000, fov: 9 },
+    tall: { at: [-420, 150, -560], bearing: 200, elevation: 18, distance: 9500, fov: 13 },
+  },
   tokyo: {
     tz: 'Asia/Tokyo',
     wide: { at: [100, 130, 0], bearing: 65, elevation: 12, distance: 9500, fov: 8.2 },

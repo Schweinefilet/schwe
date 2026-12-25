@@ -13,19 +13,48 @@ export function terrain(grid) {
   }
 }
 
-// Mecca's half-metre signed heights span the model and the surrounding ridges.
-// Distances between knots increase only beyond the studio slab.
-export function valley(grid) {
-  const index = x => {
-    const d = Math.abs(x)
-    return 190 + Math.sign(x) * (d <= 2400 ? d/30 : d <= 6000 ? 80+(d-2400)/60 : 140+(d-6000)/120)
+// Heights on knots that stand wider apart with distance: fine through the model, wide at the far ridges. A ladder is the
+// steps from the centre outwards, [spacing, up to], in metres; `unit` is what one count is worth.
+const MECCA = [[30, 2400], [60, 6000], [120, 12000]]
+const HARBOUR = [[50, 5000], [125, 12500], [500, 22500]]
+export const GRADED = {
+  mecca: { x: MECCA, z: MECCA, unit: 0.5, slab: [4800, 4800, 160, 160] },
+  'hong-kong': { x: [[25, 2500], ...HARBOUR], z: [[25, 2400], ...HARBOUR], unit: 0.1, slab: [5000, 4800, 200, 192] },
+}
+// How many knots there are on one side of the centre, and where the k-th stands.
+export const reach = (ladder) => ladder.reduce(([n, from], [step, to]) => [n + (to - from) / step, to], [0, 0])[0]
+export function knot(ladder, k) {
+  let left = Math.abs(k), from = 0
+  for (const [step, to] of ladder) {
+    const n = (to - from) / step
+    if (left <= n) return Math.sign(k) * (from + left * step)
+    left -= n
+    from = to
   }
-  return (x,z) => {
-    const u = index(x), v = index(z)
-    if (u < 0 || v < 0 || u > 380 || v > 380) return 0
-    const i = Math.min(379,Math.floor(u)), j = Math.min(379,Math.floor(v))
-    const a = u-i, b = v-j, k = i+381*j
-    return 0.5 * (a+b < 1 ? grid[k]*(1-a-b)+grid[k+1]*a+grid[k+381]*b
-      : grid[k+382]*(a+b-1)+grid[k+1]*(1-b)+grid[k+381]*(1-a))
+  return Math.sign(k) * from
+}
+function index(ladder, x) {
+  const d = Math.abs(x)
+  let n = 0, from = 0
+  for (const [step, to] of ladder) {
+    if (d <= to) return Math.sign(x) * (n + (d - from) / step)
+    n += (to - from) / step
+    from = to
+  }
+  return Math.sign(x) * Infinity
+}
+export function graded(grid, { x: across, z: down, unit }) {
+  const NX2 = 2 * reach(across), NZ2 = 2 * reach(down), row = NX2 + 1
+  return (x, z) => {
+    const u = NX2 / 2 + index(across, x), v = NZ2 / 2 + index(down, z)
+    if (u < 0 || v < 0 || u > NX2 || v > NZ2) return 0
+    const i = Math.min(NX2 - 1, Math.floor(u)), j = Math.min(NZ2 - 1, Math.floor(v))
+    const a = u - i, b = v - j, k = i + row * j
+    return unit * (a + b < 1 ? grid[k] * (1 - a - b) + grid[k + 1] * a + grid[k + row] * b
+      : grid[k + row + 1] * (a + b - 1) + grid[k + 1] * (1 - b) + grid[k + row] * (1 - a))
   }
 }
+// Mecca's half-metre signed heights span the model and the surrounding ridges, and Hong Kong's decimetres the island's
+// and Kowloon's.
+export const valley = (grid) => graded(grid, GRADED.mecca)
+export const samples = (city) => (2 * reach(GRADED[city].x) + 1) * (2 * reach(GRADED[city].z) + 1)

@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import models from '../src/content/models.json' with { type: 'json' }
 import { keepBuilding, surfaceRoad } from '../scripts/models/mecca.mjs'
-import { elevation, valleyGround } from '../src/city/real/terrain.js'
+import { elevation, gradedGround } from '../src/city/real/terrain.js'
 import { KAABA, minarets, precinct } from '../src/city/real/precinct.js'
 import { CLOCK, hotels, clockAngles } from '../src/city/real/abraj.js'
 import { framing, nearPlane } from '../src/city/real/camera.js'
@@ -25,7 +25,7 @@ const model = new GLTFLoader()
   .parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')
 
 test('Mecca registration, map replacement, height provenance and credits', async () => {
-  assert.deepEqual(Object.keys(models), ['new-york', 'london', 'paris', 'tokyo', 'sydney', 'mecca'])
+  assert.deepEqual(Object.keys(models), ['new-york', 'london', 'paris', 'tokyo', 'sydney', 'mecca', 'hong-kong'])
   assert.deepEqual(models.mecca, { name: 'Mecca', center: [21.42249, 39.8262], axisBearing: 90, halfLength: 2400, halfWidth: 2400 })
   const id = '7b53d903-bc98-4bd7-8b86-1b05b34400c2'
   assert.ok(!keepBuilding({ id }) && !keepBuilding({ building_id: id }) && keepBuilding({ id: 'neighbour' }))
@@ -51,7 +51,7 @@ test('signed relief matches the shipped grid, meshes and construction datum', as
   assert.equal(h(2400, -6000), sample(270, 50))
   assert.equal(h(2400 + 15, -6000 + 15), 0.5 * sample(270, 50) + 0.25 * (sample(271, 50) + sample(270, 51)))
   for (const depth of [0, 160]) {
-    const g = valleyGround(h, depth)
+    const g = gradedGround('mecca', h, depth)
     const p = g.attributes.position
     for (let i = 0; i < p.count; i += 11) {
       if (depth && p.getY(i) === -depth / 2) continue

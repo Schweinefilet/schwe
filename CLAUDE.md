@@ -1,7 +1,7 @@
 # schwe
 
-schwe.org: New York, London, Paris, Tokyo, Sydney and Mecca as matte white architectural models in a studio, shot with a long
-lens. All six are also drawn as photographs (src/city/real/, on by default, `?real=0` for the plaster):
+schwe.org: New York, London, Paris, Tokyo, Sydney, Mecca and Hong Kong as matte white architectural models in a studio, shot with a long
+lens. All seven are also drawn as photographs (src/city/real/, on by default, `?real=0` for the plaster):
 the same models, sun and weather through a game-style renderer. Each model is lit by its city's real sun at this minute, lights its windows after dark, and stands
 under its city's current weather. The weather interface is the only interface. Switching cities is the
 main interaction.
@@ -26,6 +26,12 @@ photoreal cities render through their own passes (src/city/real/pipeline.js), no
                                               parks and trees on the plinth -> public/models/new-york-cover.png
     python3 scripts/models/context.py --city new-york && node scripts/models/context.mjs --city new-york
                                               the surroundings -> public/models/new-york-context.{png,bin,json}
+    python3 scripts/models/hong-kong.py       Hong Kong's relief and heights from the Lands Department, after fetch, cover.py and
+                                              context.py, before the .mjs builds (needs numpy, scipy, shapely, pyproj, pillow)
+    PYTHON=... sh scripts/hong-kong-rebuild.sh   the whole Hong Kong build in a temporary directory, compared byte for byte
+    sh scripts/hong-kong-studies.sh http://localhost:5173/   Hong Kong's viewpoint studies (dev server)
+    sh scripts/hong-kong-review.sh http://localhost:5173/    Hong Kong's captures, close-ups, regressions and local gallery
+    sh scripts/hong-kong-bench.sh http://localhost:4173/ [baseline]   measure Hong Kong, and with a baseline the other six
     node scripts/shots.mjs [--city paris|london|tokyo|sydney] [--url ...]   noon, golden hour, night, rain (and, for
                                               Paris and London, overcast) screenshots -> docs/shots/,
                                               docs/paris/shots/, docs/london/shots/, docs/tokyo/shots/,
@@ -69,7 +75,7 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
 ## Map
 
     src/App.jsx              weather fetching, city selection (click, arrow keys, swipe, hash), loader
-    src/city/cities.js       the five cities and their hand-picked views (wide and tall)
+    src/city/cities.js       the seven cities and their hand-picked views (wide and tall)
     src/city/look.js         sun + weather -> every number the scene is lit by; blendable
     src/city/Stage.jsx       canvas, camera rig, light, shadow map, the move between cities
     src/city/Maquette.jsx    one city: GLB, plinth with the ground map, its patch of floor
@@ -80,13 +86,17 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/tokyo.js        Tokyo classification, windows, shops and bridge lights
     src/city/sydney.js       Sydney classification, windows, quay and street lamps
     src/city/mecca.js        Mecca's windows, valley lamps and roads after dark
+    src/city/hongKong.js     Hong Kong's classification, windows, shops, lit landmarks and the hours they go out
     src/city/real/cityLight.js   every city (`LIGHTS`): sky scale, exposure, the two shadow maps, the
                              volume of sky, bounce and lamp light (lighting.md in docs/new-york, london, paris,
-                             tokyo, sydney and mecca)
+                             tokyo, sydney, mecca and hong-kong)
     src/city/real/mecca.js   Mecca's facades, rock, roads and marble; precinct.js (the Kaaba, the mosque, the
                              minarets), haram.js (the lamps as light), minarets.js (where the minarets stand) and abraj.js
                              (Abraj Al Bait and the clock's dial)
-    src/city/relief.js       Sydney's and Mecca's height grids, shared by the build, the ground, the trees and the tests
+    src/city/real/hongKong.js   Hong Kong's facades, landmarks, forest and harbour water; waterfront.js (the lamps as light),
+                             starFerry.js (where the vessels go), harbourCraft.js (their hulls) and lowCloud.js (cloud on
+                             the Peak, worked out from the reading; a setting any city could take)
+    src/city/relief.js       Sydney's, Mecca's and Hong Kong's height grids, shared by the build, the ground, the trees and the tests
     src/city/real/sydney.js  Sydney's facades, ground and harbour water; opera.js (the shells and the shell
                              shader), harbourBridge.js, terrain.js, fleet.js (where the vessels go),
                              harbour.js (their hulls, and the bridge's cars) and quays.js (the lamps as light, and
@@ -111,12 +121,12 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     docs/                    rendering-research.md (techniques, sources, results), reference.md (the
                              photographs; files gitignored), assets.md (licences), shots/; paris/ and london/
                              the same for Paris and London, with lighting.md in each. tokyo/ has rendering-research.md, lighting.md and
-                             reference.md; so have sydney/ and mecca/
+                             reference.md; so have sydney/, mecca/ and hong-kong/
 
 ## Rules
 
 - No AI-generated images, video or art. Geometry comes from OpenStreetMap via Overture Maps (and, for Tokyo,
-  building heights from Japan's open PLATEAU data; for Sydney, relief from the NSW government's contours; for Mecca, relief and some heights from the Copernicus DEM); pictures of the site are screenshots of the site.
+  building heights from Japan's open PLATEAU data; for Sydney, relief from the NSW government's contours; for Mecca, relief and some heights from the Copernicus DEM; for Hong Kong, buildings and relief from the Lands Department, packed as fetched in scripts/models/hong-kong-buildings.xz); pictures of the site are screenshots of the site.
 - Never invent data. Unread weather shows clear skies and the interface says "weather unavailable".
   A building with no mapped height gets the city's median, and the build prints how many did.
 - The scene and the interface read the same weather object. Do not add a second request for either.
@@ -131,6 +141,6 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
 - Frame-rate numbers from headless Chrome mean nothing (software rendering). Measure on real hardware.
 - Per-frame values live in plain objects mutated in useFrame (the look, the rig), never React state.
 - Credits stay on screen: OpenStreetMap contributors and Overture Maps (ODbL), Open-Meteo (CC BY 4.0), and
-  PLATEAU (MLIT, CC BY 4.0) with Tokyo, NSW Spatial Services (CC BY) with Sydney, and the Copernicus DEM (DLR, Airbus,
-  EU and ESA) with Mecca.
+  PLATEAU (MLIT, CC BY 4.0) with Tokyo, NSW Spatial Services (CC BY) with Sydney, the Copernicus DEM (DLR, Airbus,
+  EU and ESA) with Mecca, and the Hong Kong Lands Department (public/hong-kong-data.txt) with Hong Kong.
 - Mecca shows no people, in any mode: no figures, crowds, silhouettes, or particles or dots that stand for them.

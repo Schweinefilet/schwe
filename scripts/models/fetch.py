@@ -25,9 +25,11 @@ import duckdb
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--city', required=True)
-ap.add_argument('--release', default='2026-10-21.0')
+ap.add_argument('--release')
 ap.add_argument('--streets', action='store_true', help="refresh Tokyo's centre lines alone")
 args = ap.parse_args()
+# Overture keeps its last two releases. Hong Kong was built from this one; the others' has been deleted since.
+args.release = args.release or ('2026-12-16.0' if args.city == 'hong-kong' else '2026-10-21.0')
 
 here = os.path.dirname(__file__)
 spec = json.load(open(os.path.join(here, '..', '..', 'src', 'content', 'models.json')))[args.city]
@@ -57,7 +59,7 @@ def files(theme, kind):
     return '[' + ', '.join(f"'{BUCKET}/{k}'" for k in keys) + ']'
 
 
-order = ' ORDER BY id' if args.city in ('sydney', 'mecca') else ''
+order = ' ORDER BY id' if args.city in ('sydney', 'mecca', 'hong-kong') else ''
 box = f'bbox.xmin < {xmax} AND bbox.xmax > {xmin} AND bbox.ymin < {ymax} AND bbox.ymax > {ymin}'
 out = os.path.join(here, '..', '..', 'data', 'models')
 os.makedirs(out, exist_ok=True)
@@ -100,10 +102,10 @@ if not args.streets:
 
 # Tokyo's avenues, expressways and railways as centre lines: the streets go into the ground map and the
 # context file (build.mjs, context.mjs), the railways guided the viaducts in src/city/real/sumida.js.
-if args.city in ('tokyo', 'sydney', 'mecca'):
+if args.city in ('tokyo', 'sydney', 'mecca', 'hong-kong'):
     # Parallel scans can return road segments in a different order. The join in streets.mjs
     # grows each road from its first segment and the renderer seeds lamps by road index.
-    flags = "road_flags," if args.city == 'mecca' else ""
+    flags = "road_flags," if args.city in ('mecca', 'hong-kong') else ""
     segments = list(rows(f"""
         SELECT {flags} class, subtype, names.primary AS name, ST_AsGeoJSON(geometry) AS geometry
         FROM read_parquet({files('transportation', 'segment')}, file_row_number = true)

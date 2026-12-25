@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { NX, NZ, terrain, valley } from '../relief.js'
+import { GRADED, NX, NZ, graded, knot, reach, samples, terrain } from '../relief.js'
 
 export function elevation(scene) {
   const bytes = Uint8Array.from(atob(scene.userData.relief), c => c.charCodeAt(0))
-  return bytes.length === 381*381*2 ? valley(new Int16Array(bytes.buffer)) : terrain(bytes)
+  const city = Object.keys(GRADED).find((id) => bytes.length === samples(id)*2)
+  return city ? graded(new Int16Array(bytes.buffer), GRADED[city]) : terrain(bytes)
 }
 
 // A single outer apron in photo mode. In the studio the slab's top
@@ -23,20 +24,26 @@ export function harbourGround(height, depth = 0) {
   return g
 }
 
-export function valleyGround(height, depth = 0) {
+// The ground of a city with relief, for either renderer.
+export const landGround = (city, height, depth) => GRADED[city] ? gradedGround(city, height, depth) : harbourGround(height, depth)
+
+export function gradedGround(city, height, depth = 0) {
+  const { x: across, z: down, slab: [length,width,m,n] } = GRADED[city]
+  const nx = 2*reach(across)+2, nz = 2*reach(down)+2
   // BoxGeometry also subdivides the vertical sides. Keep their top edges
   // registered to the land all the way round, leaving the bottom flat.
-  const g = depth ? new THREE.BoxGeometry(4800,depth,4800,160,1,160)
-    : new THREE.PlaneGeometry(382,382,382,382).rotateX(-Math.PI/2)
+  const g = depth ? new THREE.BoxGeometry(length,depth,width,m,1,n)
+    : new THREE.PlaneGeometry(nx,nz,nx,nz).rotateX(-Math.PI/2)
   const p = g.attributes.position
-  const stretch = i => {
-    const a = Math.abs(Math.round(i))
-    return Math.sign(i)*(a<=80 ? a*30 : a<=140 ? 2400+(a-80)*60 : a<=190 ? 6000+(a-140)*120 : 90000)
+  // The last row runs on, level, past every horizon.
+  const stretch = (i,ladder,n) => {
+    const k = Math.round(i)
+    return Math.abs(k)<n/2 ? knot(ladder,k) : Math.sign(k)*90000
   }
   for(let i=0;i<p.count;i++) {
     if(depth && p.getY(i)<0) continue
-    const x = depth ? p.getX(i) : stretch(p.getX(i))
-    const z = depth ? p.getZ(i) : stretch(p.getZ(i))
+    const x = depth ? p.getX(i) : stretch(p.getX(i),across,nx)
+    const z = depth ? p.getZ(i) : stretch(p.getZ(i),down,nz)
     p.setXYZ(i,x,depth/2+height(x,z),z)
   }
   g.computeVertexNormals()

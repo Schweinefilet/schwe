@@ -17,6 +17,8 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
   const [expanded, setExpanded] = useState(null)
   const open = Boolean(detail && expanded === cityId && cityId === selected)
   const more = useRef(null)
+  const row = useRef(null)
+  const placed = useRef(false)
   const wasOpen = useRef(false)
 
   useEffect(() => {
@@ -33,6 +35,19 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
     }
     wasOpen.current = open
   }, [open])
+  // Seven names are wider than a phone: the row scrolls, and brings the chosen city to its middle.
+  useEffect(() => {
+    const nav = row.current
+    const centre = (behavior) => {
+      const item = nav.querySelector('[aria-current="true"]')
+      if (item && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: item.offsetLeft - (nav.clientWidth - item.offsetWidth) / 2, behavior })
+    }
+    centre(placed.current && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto')
+    placed.current = true
+    const turned = () => centre('auto')
+    window.addEventListener('resize', turned)
+    return () => window.removeEventListener('resize', turned)
+  }, [selected])
   const close = useCallback(() => setExpanded(null), [])
 
   const cur = detail?.current
@@ -69,7 +84,7 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
         </>
       )}
 
-      <nav className="cities" aria-label="Cities" inert={open}>
+      <nav ref={row} className="cities" aria-label="Cities" inert={open}>
         {CITIES.map((c) => (
           <button key={c.id} type="button" className="cities__item" aria-current={c.id === selected} onClick={() => onSelect(c.id)}>
             {c.name}
@@ -78,7 +93,7 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
       </nav>
 
       {/* On a phone the names alone: the line has to clear the cities under it. */}
-      <p className={selected === 'tokyo' ? 'credit credit--tokyo' : selected === 'mecca' ? 'credit credit--mecca' : selected === 'sydney' ? 'credit credit--sydney' : 'credit'} inert={open}>
+      <p className={['tokyo', 'sydney', 'mecca', 'hong-kong'].includes(selected) ? `credit credit--${selected}` : 'credit'} inert={open}>
         ©{' '}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           OpenStreetMap
@@ -92,6 +107,9 @@ export default function CityPanel({ cityId, selected, onSelect, weather, status 
         )}
         {selected === 'sydney' && (
           <>, <a href="https://data.nsw.gov.au/data/dataset/nsw-foundation-spatial-data-framework-elevation-and-depth-nsw-contours" target="_blank" rel="noreferrer" title="Relief adapted from © State of New South Wales (Spatial Services), CC BY">NSW Spatial Services</a></>
+        )}
+        {selected === 'hong-kong' && (
+          <>, <a href="/hong-kong-data.txt" target="_blank" rel="noreferrer" title="Buildings and terrain: Lands Department, © The Government of the Hong Kong SAR, via the CSDI Portal and DATA.GOV.HK">HK Lands Department</a></>
         )}
         {selected === 'tokyo' && (
           <>

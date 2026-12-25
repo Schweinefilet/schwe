@@ -1,0 +1,18 @@
+{
+ "source": "Building layer, Lands Department, Hong Kong SAR Government (CSDI Portal, landsd_rcd_1637211194312_35158)",
+ "fetched": "2026-12-25",
+ "newestRecord": "2026-12-15",
+ "box": [
+  114.02,
+  22.18,
+  114.31,
+  22.42
+ ],
+ "records": 125381,
+ "withoutHeightOrOutline": 20563,
+ "near": 13344,
+ "tall": 11228,
+ "low": 80246,
+ "rawSha256": "b5666f101062dde3244ca889092f27b13e59ffcb699cdd5422e8cfc1f412c200",
+ "packedSha256": "cc9b1372810a6becb303ea994f7f9fa8dcd27971922b9b62737aaec2cd961818"
+}

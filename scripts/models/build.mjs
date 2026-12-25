@@ -72,10 +72,13 @@ const toXZ = (u, v) => [u * sinB + v * cosB, -(u * cosB - v * sinB)]
 
 const load = async (kind) => JSON.parse(await readFile(new URL(`../../data/models/${CITY}-${kind}.json`, import.meta.url), 'utf8'))
 const mecca = CITY === 'mecca'
+// Hong Kong's buildings and their levels are the Lands Department's (hong-kong.py), not Overture's.
+const lands = CITY === 'hong-kong' ? await import('./hong-kong.mjs') : null
 const { keepBuilding, surfaceRoad } = await import('./mecca.mjs')
-const relief = mecca || CITY === 'sydney' ? zlib.gunzipSync(await readFile(new URL(`./${CITY}-relief.gz`, import.meta.url))) : null
-const groundLevel = mecca ? (await import('../../src/city/relief.js')).valley(new Int16Array(Uint8Array.from(relief).buffer)) : relief ? (await import('../../src/city/relief.js')).terrain(relief) : () => 0
-const [sourceBuildings, rawWater, rawInfra] = await Promise.all([load('buildings'), load('water'), load('infra')])
+const relief = mecca || lands || CITY === 'sydney' ? zlib.gunzipSync(await readFile(new URL(`./${CITY}-relief.gz`, import.meta.url))) : null
+const { GRADED, graded, terrain } = await import('../../src/city/relief.js')
+const groundLevel = GRADED[CITY] ? graded(new Int16Array(Uint8Array.from(relief).buffer), GRADED[CITY]) : relief ? terrain(relief) : () => 0
+const [sourceBuildings, rawWater, rawInfra] = await Promise.all([load(lands ? 'lands' : 'buildings'), load('water'), load('infra')])
 
 // ---------------------------------------------------------------------------------------------------
 // Outlines
@@ -285,12 +288,12 @@ const litOf = (b) => {
 const replaced = new Set(['Sydney Opera House', 'Sydney Harbour Bridge - North Pylons', 'Sydney Harbour Bridge - South Pylons'])
 // Three canopies mapped along the podium's west wall, without heights: the median would stand brick blocks there.
 const CANOPIES = new Set(['00f82aab-8674-49a5-820b-f01120a9cb7c', '26399fc7-363b-4c29-915f-f42184c77c3e', 'a40c751d-22af-4eb4-90d8-421864a54b5a'])
-const solids = []
+let solids = []
 let assumed = 0, local = 0, mapped = 0, surveyed = 0, floors = 0, inWater = 0, overruled = 0
 // Sydney: an outline whose parts all lack heights would vanish (the rule below draws its parts alone). Those
 // stand whole instead.
 const drawnParts = new Set(rawBuildings.filter((b) => b.kind === 'building_part' && heightOf(b) > 0).map((b) => b.building_id))
-for (const b of rawBuildings) {
+for (const b of lands ? [] : rawBuildings) {
   if (CITY === 'sydney' && (CANOPIES.has(b.id) || replaced.has(nameById.get(b.building_id ?? b.id)))) continue
   if (b.kind === 'building' && b.has_parts && ((!mecca && CITY !== 'sydney') || drawnParts.has(b.id))) continue
   let top = heightOf(b)
@@ -333,6 +336,38 @@ for (const b of rawBuildings) {
     })
   }
 }
+let landsCounts = null
+if (lands) {
+  const structures = []
+  let canopies = 0, byHand = 0
+  for (const b of rawBuildings) {
+    const rings = prepare(b.geometry.coordinates)
+    if (!rings || !onPlinth(centroid(rings[0]))) continue
+    if (lands.REPLACED.has(b.id)) byHand++
+    // Canopies and shelters mostly, with neither a level nor a count of floors: a city's median would stand a block there.
+    else if (!b.level && !b.num_floors) canopies++
+    else {
+      const [cu, cv] = centroid(rings[0])
+      if (b.level) mapped++
+      else floors++
+      const level = b.level ?? [groundLevel(cu, cv), groundLevel(cu, cv) + b.num_floors * FLOOR_M]
+      structures.push({ ...b, rings, level, cu, cv, size: lands.area(rings[0]) })
+    }
+  }
+  const stood = lands.stand(structures, groundLevel)
+  landsCounts = { ...stood.counts, canopies, byHand }
+  solids = stood.solids.map((s) => ({ rings: s.rings, base: s.base, top: s.top, height: s.top - s.ground, shape: 'flat', roofH: null, direction: null, orientation: null, seed: hash01(s.id), lit: 1, kind: lands.kindOf(s, s.top, s.ground), ...lands.dressOf(s.id) }))
+  console.log('Hong Kong', landsCounts, 'kinds', Object.fromEntries(Object.entries(lands.KINDS).map(([k, v]) => [k, solids.filter((s) => s.kind === v).length])))
+}
+// Hong Kong's landmarks (hong-kong-landmarks.mjs): closed meshes, and the plain masses that stand for them in the height field.
+const handMade = lands?.landmarks(
+  (id) => prepare(rawBuildings.find((b) => b.id === id).geometry.coordinates)[0].map(([u, v]) => [u, -v]),
+  (ring) => { const t = triangulate([ring]); return Array.from({ length: t.length / 3 }, (_, i) => [t[i * 3], t[i * 3 + 1], t[i * 3 + 2]]) }
+)
+for (const m of handMade?.masses ?? [])
+  fill([m.ring.map(([e, n]) => [e, -n])], (i) => {
+    if (m.top > field[i]) field[i] = m.top
+  })
 for (const s of solids) {
   const eave = s.shape === 'flat' ? s.top : s.top - (s.roofH ?? 0) / 2
   fill(s.rings, (i) => {
@@ -378,10 +413,11 @@ const col = []
 const idx = []
 let vcount = 0
 let lit = 1 // the solid being built
+let kindByte = 255 // and, in Hong Kong, what kind of building it is (hong-kong.mjs)
 function vert(u, v, h, ao, seed) {
   const [x, z] = toXZ(u, v)
   pos.push(x, h, z)
-  col.push(Math.round(Math.min(1, Math.max(0, ao)) * 255), Math.round(seed * 255), Math.round(lit * 255), 255)
+  col.push(Math.round(Math.min(1, Math.max(0, ao)) * 255), Math.round(seed * 255), Math.round(lit * 255), kindByte)
   return vcount++
 }
 const tri = (a, b, c) => a !== b && b !== c && a !== c && idx.push(a, b, c)
@@ -459,6 +495,7 @@ const POINTED = new Set(['pyramidal', 'cone', 'dome', 'onion'])
 
 function addSolid(s) {
   lit = s.lit ?? 1
+  if (lands) kindByte = lands.byteOf(s)
   const { rings, base, top, seed } = s
   const outer = rings[0]
   let shape = s.shape
@@ -606,12 +643,33 @@ function addSolid(s) {
 }
 
 for (const s of solids) addSolid(s)
+// Each corner of a landmark sees the sky from the side its faces look to.
+function addMesh({ l, sub, seed, verts, tris }) {
+  lit = 1
+  kindByte = lands.byteOf({ l, sub })
+  const out = verts.map(() => [0, 0, 0])
+  for (const [a, b, c] of tris) {
+    const [p, q, r] = [verts[a], verts[b], verts[c]]
+    const s = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], t = [r[0] - p[0], r[1] - p[1], r[2] - p[2]]
+    const n = [s[1] * t[2] - s[2] * t[1], s[2] * t[0] - s[0] * t[2], s[0] * t[1] - s[1] * t[0]]
+    for (const i of [a, b, c]) n.forEach((x, k) => (out[i][k] += x))
+  }
+  const at = verts.map(([x, y, z], i) => {
+    const [nx, ny, nz] = out[i], flat = Math.hypot(nx, nz), up = ny / (Math.hypot(flat, ny) || 1)
+    const wall = flat > 1e-6 ? skyAtWall(x, z, y, nx / flat, nz / flat) : 1
+    const roof = skyOver(x, z, Math.max(y, heightAt(x, z)) + 0.5, RING8)
+    const sky = up > 0 ? wall + (roof - wall) * up : wall * (1 + up * 0.6)
+    return vert(x, z, y, Math.max(0.4, sky), seed)
+  })
+  for (const [a, b, c] of tris) tri(at[a], at[b], at[c])
+}
+for (const s of handMade?.solids ?? []) addMesh(s)
 const buildingTris = idx.length / 3
 
 // Bridges: their outlines as decks. Only those over water or wider than a footbridge read at this scale.
-if (CITY === 'sydney') {
+if (CITY === 'sydney' || lands) {
   const heights = solids.map(s => s.height).sort((a,b) => a-b)
-  console.log('Sydney heights p10/50/90/99/max', [0.1,0.5,0.9,0.99,1].map(p => heights[Math.floor(p*(heights.length-1))]))
+  console.log(spec.name, 'heights p10/50/90/99/max', [0.1,0.5,0.9,0.99,1].map(p => heights[Math.floor(p*(heights.length-1))]))
   // Quay edges need a visible thickness above the water, including in plaster.
   for (const rings of piers) {
     if (onPlinth(centroid(rings[0]))) addSolid({ rings, base: 0, top: 1.6, shape: 'flat', seed: 0, lit: 0 })
@@ -619,6 +677,8 @@ if (CITY === 'sydney') {
 }
 let bridgeCount = 0
 for (const rings of bridges) {
+  // Hong Kong's are the flyovers and footbridges between its buildings, at levels nobody mapped.
+  if (lands) break
   if (!onPlinth(centroid(rings[0]), 4) || Math.abs(signedArea(rings[0])) < 150) continue
   const level = groundLevel(...centroid(rings[0]))
   addSolid({ rings, base: level + BRIDGE.top - BRIDGE.thick, top: level + BRIDGE.top, shape: 'flat', seed: 0, lit: 0 })
@@ -638,7 +698,7 @@ for (let y = 0; y < ah; y++)
     const v = (y * AO_STEP + 0.5) * CELL - W
     const h = heightAt(u, v)
     // Under a building the ground is never seen; give it its neighbours' shade rather than black.
-    groundAo[y * aw + x] = h > 0.5 ? -1 : skyOver(u, v, mecca ? groundLevel(u,v) : h, RING8)
+    groundAo[y * aw + x] = h > 0.5 ? -1 : skyOver(u, v, GRADED[CITY] ? groundLevel(u,v) : h, RING8)
   }
 // Cells under a building take the mean of their open neighbours (texture filtering reaches under the walls).
 const openAo = (x, y) => {
@@ -655,14 +715,14 @@ const openAo = (x, y) => {
 }
 // Tokyo's avenues, from their mapped centre lines (fetch.py). Widths by class: the extract has none.
 const road = new Uint8Array(aw * ah)
-if (mecca || CITY === 'tokyo' || CITY === 'sydney') {
-  const HALF = { ...(mecca && {motorway: 12}), trunk: 13, primary: 12, secondary: 10, tertiary: 6 }
+if (mecca || lands || CITY === 'tokyo' || CITY === 'sydney') {
+  const HALF = { ...((mecca || lands) && {motorway: 12}), trunk: 13, primary: 12, secondary: 10, tertiary: 6 }
   const T = CELL * AO_STEP
   for (const s of await load('streets')) {
     const half = HALF[s.class]
     if (!half) continue
     const coords = s.geometry.coordinates.map(toUV)
-    for (const line of mecca ? surfaceRoad(coords,s.road_flags) : [coords])
+    for (const line of mecca || lands ? surfaceRoad(coords,s.road_flags) : [coords])
     for (let i = 1; i < line.length; i++) {
       const [au, av] = line[i - 1]
       const du = line[i][0] - au
@@ -739,10 +799,10 @@ const indices = doc.createAccessor('indices').setType('SCALAR').setArray(new Uin
 const prim = doc.createPrimitive().setAttribute('POSITION', position).setAttribute('COLOR_0', color).setIndices(indices)
 const mesh = doc.createMesh('city').addPrimitive(prim)
 doc.createScene('city').addChild(doc.createNode('city').setMesh(mesh))
-doc.getRoot().getAsset().copyright = 'Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)'
+doc.getRoot().getAsset().copyright = lands ? 'Buildings and relief: Lands Department, © Government of the Hong Kong Special Administrative Region (schwe.org/hong-kong-data.txt). Piers: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)' : 'Buildings: © OpenStreetMap contributors, Overture Maps Foundation (ODbL)'
 if (relief) {
-  doc.getRoot().listScenes()[0].setExtras({ relief: relief.toString('base64'), ...(mecca && { datum: 292, heights: {mapped, floors, residual: surveyed, local, assumed} }) })
-  doc.getRoot().getAsset().copyright += mecca ? '. '+(await readFile(new URL('../../public/mecca-terrain.txt',import.meta.url),'utf8')).split('\n')[2] : '. Relief adapted from © State of NSW (Spatial Services), CC BY'
+  doc.getRoot().listScenes()[0].setExtras({ relief: relief.toString('base64'), ...(mecca && { datum: 292, heights: {mapped, floors, residual: surveyed, local, assumed} }), ...(lands && { heights: { mapped, floors, ...landsCounts } }) })
+  if (!lands) doc.getRoot().getAsset().copyright += mecca ? '. '+(await readFile(new URL('../../public/mecca-terrain.txt',import.meta.url),'utf8')).split('\n')[2] : '. Relief adapted from © State of NSW (Spatial Services), CC BY'
 }
 doc.createExtension(KHRMeshQuantization).setRequired(true)
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE })
@@ -759,6 +819,6 @@ await writeFile(new URL(`${CITY}-ground.png`, outDir), groundPng)
 
 const mb = (n) => `${(n / 1048576).toFixed(2)} MB`
 console.log(
-  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${surveyed ? `${surveyed} from ${mecca ? 'DSM residuals' : 'PLATEAU matcher'}, ` : ''}${floors} from floors, ${overruled ? `${overruled} from floors where the mapped height contradicted them, ` : ''}${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
+  `${CITY}: ${solids.length} solids (${mapped} mapped heights, ${handMade ? `${lands.REPLACED.size} replaced by ${handMade.solids.length} hand-made pieces, ` : ''}${surveyed ? `${surveyed} from ${mecca ? 'DSM residuals' : 'PLATEAU matcher'}, ` : ''}${floors} from floors, ${overruled ? `${overruled} from floors where the mapped height contradicted them, ` : ''}${inWater} excluded on water, ${local} at their square kilometre's median, ${assumed} at the median ${MEDIAN.toFixed(1)} m), ${bridgeCount} bridges, ${piers.length} piers; ` +
     `${vcount} vertices, ${idx.length / 3} triangles (${buildingTris} buildings); glb ${mb(glb.length)}, ground ${aw}x${ah} ${mb(groundPng.length)}`
 )

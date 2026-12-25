@@ -58,5 +58,12 @@
     "axisBearing": 90,
     "halfLength": 2400,
     "halfWidth": 2400
+  },
+  "hong-kong": {
+    "name": "Hong Kong",
+    "center": [22.288, 114.1655],
+    "axisBearing": 90,
+    "halfLength": 2500,
+    "halfWidth": 2400
   }
 }

@@ -123,7 +123,7 @@ export default function App() {
     const onHash = () => setSelected(fromHash())
     // A swipe across the picture does the same (not one that starts on a control or in the panel).
     let down = null
-    const onDown = (e) => (down = e.target.closest('button, a, .wx-panel') ? null : { x: e.clientX, y: e.clientY })
+    const onDown = (e) => (down = e.target.closest('button, a, .cities, .wx-panel') ? null : { x: e.clientX, y: e.clientY })
     const onUp = (e) => {
       if (!down) return
       const dx = e.clientX - down.x

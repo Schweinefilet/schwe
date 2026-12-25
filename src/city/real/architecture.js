@@ -171,11 +171,35 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
   return { box, beam, finish, solid, build }
 }
 
+// The same vertices without the triangles whose flags `drop` picks: what only the plaster model draws.
+function without(src, drop) {
+  const g = new THREE.BufferGeometry()
+  for (const [key, value] of Object.entries(src.attributes)) g.setAttribute(key, value)
+  const a = src.index.array, top = src.attributes.top
+  const ix = new Uint32Array(a.length)
+  let n = 0
+  for (const { start, count, materialIndex } of src.groups) {
+    const first = n
+    for (let j = start; j < start + count; j += 3) {
+      if (drop(top.getY(a[j]))) continue
+      ix[n++] = a[j]
+      ix[n++] = a[j + 1]
+      ix[n++] = a[j + 2]
+    }
+    g.addGroup(first, n - first, materialIndex)
+  }
+  g.userData.ownsIndex = true
+  g.setIndex(new THREE.BufferAttribute(ix.slice(0, n), 1))
+  return g
+}
+
 // Tokyo also replaces the shaft and hall in the studio. Share the immutable vertex
 // buffers with the studio and retain the plain / landmark material split.
 export function cityGeometry(mesh, { id, halfLength, halfWidth }, image) {
   const src = mesh.geometry
-  if (id === 'new-york' || id === 'sydney' || id === 'mecca') return src
+  if (id === 'hong-kong') return without(src, (flags) => (flags & 31) === 14 && flags >> 5 === 3)
+  // (Only the river cities' solids carry their centres: London's, Paris's and Tokyo's.)
+  if (id === 'new-york' || !src.userData.centres) return src
   const canvas = document.createElement('canvas')
   const w = (canvas.width = image.width),
     h = (canvas.height = image.height)

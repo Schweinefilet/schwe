@@ -2,6 +2,7 @@ import { getPosition } from 'suncalc'
 import { lookFor, weatherOf } from '../look.js'
 import { SUN_E, mieFor, sunAt } from './atmosphere.js'
 import { cloudThreshold } from './clouds.js'
+import { lowCloudOf } from './lowCloud.js'
 import { LIGHTS, isNear, lowSun, nightSky, toRgb } from './cityLight.js'
 
 // Everything each city is lit by at one moment, from the same inputs as the studio's look
@@ -96,6 +97,7 @@ export function realLookFor(city, date, wx) {
     wind,
     windMs,
     direct,
+    ...(LIGHTS[city.id]?.lowCloud ? { lowCloud: lowCloudOf(wx) } : {}),
   }
 }
 

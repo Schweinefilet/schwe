@@ -17,7 +17,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import zlib from 'node:zlib'
-import { tokyoStreets } from './streets.mjs'
+import { hongKongStreets, tokyoStreets } from './streets.mjs'
 
 const arg = (name, fallback = null) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -42,7 +42,7 @@ const onPlinth = ([x, z], margin = 12) => {
   return Math.abs(u) <= spec.halfLength - margin && Math.abs(v) <= spec.halfWidth - margin
 }
 
-const BOX = { mecca: [39.71, 21.315, 39.94, 21.53], sydney: [151.03, -33.96, 151.29, -33.70], 'new-york': [-74.13, 40.62, -73.84, 40.87], paris: [2.17, 48.8, 2.53, 48.95], tokyo: [139.73, 35.63, 140.005, 35.80], london: [-0.28, 51.46, 0.13, 51.61] }[CITY]
+const BOX = { 'hong-kong': [114.03, 22.19, 114.30, 22.41], mecca: [39.71, 21.315, 39.94, 21.53], sydney: [151.03, -33.96, 151.29, -33.70], 'new-york': [-74.13, 40.62, -73.84, 40.87], paris: [2.17, 48.8, 2.53, 48.95], tokyo: [139.73, 35.63, 140.005, 35.80], london: [-0.28, 51.46, 0.13, 51.61] }[CITY]
 const [x0, z1] = toXZ([BOX[0], BOX[1]])
 const [x1, z0] = toXZ([BOX[2], BOX[3]])
 const N = 4096
@@ -96,6 +96,9 @@ for (const g of await load('green')) for (const poly of geoPolygons(g.geometry))
 const raw = await load('buildings')
 // Tokyo's surveyed heights (plateau.py), for the buildings the map has none for.
 let surveyed = 0
+// Hong Kong's official levels (hong-kong.py), for the footprints they matched; its towers' own outlines come with them.
+const lands = CITY === 'hong-kong' ? await load('lands') : null
+if (lands) lands.heights.forEach((h, i) => h && ((raw[i][0] = h), surveyed++))
 if (CITY === 'mecca') (await load('residual')).forEach((h, i) => h && ((raw[i][0] = h), surveyed++))
 if (CITY === 'tokyo') (await load('plateau')).forEach((h, i) => h && raw[i][0] == null && ((raw[i][0] = h), surveyed++))
 const known = raw.map(([h, f]) => h ?? (f ? f * 3.2 : null)).filter((h) => h != null && h > 0).sort((a, b) => a - b)
@@ -124,6 +127,44 @@ for (const [h, f, coords] of raw) {
 }
 const cellMedian = new Map([...cellKnown].filter(([, v]) => v.length >= 25).map(([k, v]) => [k, v.sort((a, b) => a - b)[Math.floor(v.length / 2)]]))
 let localCount = 0
+// The footprint's principal axes (second moments of its outline's vertices) and its extent along them.
+function boxOf(outer, H) {
+  let cx = 0
+  let cz = 0
+  for (const p of outer) (cx += p[0]), (cz += p[1])
+  cx /= outer.length
+  cz /= outer.length
+  let sxx = 0
+  let szz = 0
+  let sxz = 0
+  for (const p of outer) {
+    const dx = p[0] - cx
+    const dz = p[1] - cz
+    sxx += dx * dx
+    szz += dz * dz
+    sxz += dx * dz
+  }
+  const a = 0.5 * Math.atan2(2 * sxz, sxx - szz)
+  const ca = Math.cos(a)
+  const sa = Math.sin(a)
+  let u0 = Infinity
+  let u1 = -Infinity
+  let v0 = Infinity
+  let v1 = -Infinity
+  for (const p of outer) {
+    const dx = p[0] - cx
+    const dz = p[1] - cz
+    const u = dx * ca + dz * sa
+    const v = -dx * sa + dz * ca
+    u0 = Math.min(u0, u)
+    u1 = Math.max(u1, u)
+    v0 = Math.min(v0, v)
+    v1 = Math.max(v1, v)
+  }
+  const mx = cx + ((u0 + u1) / 2) * ca - ((v0 + v1) / 2) * sa
+  const mz = cz + ((u0 + u1) / 2) * sa + ((v0 + v1) / 2) * ca
+  return u1 - u0 > 4 && v1 - v0 > 4 ? [[mx, mz, (u1 - u0) / 2, (v1 - v0) / 2, a, H]] : []
+}
 const cover = new Uint8Array(N * N)
 const height = new Float32Array(N * N)
 const towers = []
@@ -155,40 +196,14 @@ for (const [h, f, coords] of raw) {
       cover[i] = 1
       height[i] = Math.max(height[i], H)
     })
-    if (H >= 30) {
-      // The footprint's principal axes (second moments of its outline's vertices) and its extent along them.
-      let sxx = 0
-      let szz = 0
-      let sxz = 0
-      for (const p of outer) {
-        const dx = p[0] - cx
-        const dz = p[1] - cz
-        sxx += dx * dx
-        szz += dz * dz
-        sxz += dx * dz
-      }
-      const a = 0.5 * Math.atan2(2 * sxz, sxx - szz)
-      const ca = Math.cos(a)
-      const sa = Math.sin(a)
-      let u0 = Infinity
-      let u1 = -Infinity
-      let v0 = Infinity
-      let v1 = -Infinity
-      for (const p of outer) {
-        const dx = p[0] - cx
-        const dz = p[1] - cz
-        const u = dx * ca + dz * sa
-        const v = -dx * sa + dz * ca
-        u0 = Math.min(u0, u)
-        u1 = Math.max(u1, u)
-        v0 = Math.min(v0, v)
-        v1 = Math.max(v1, v)
-      }
-      const mx = cx + ((u0 + u1) / 2) * ca - ((v0 + v1) / 2) * sa
-      const mz = cz + ((u0 + u1) / 2) * sa + ((v0 + v1) / 2) * ca
-      if (u1 - u0 > 4 && v1 - v0 > 4) towers.push([mx, mz, (u1 - u0) / 2, (v1 - v0) / 2, a, H])
-    }
+    if (H >= 30 && !lands) towers.push(...boxOf(outer, H))
   }
+}
+for (const ring of lands?.tall ?? []) {
+  const H = ring.pop()
+  const outer = Array.from({ length: ring.length / 2 }, (_, i) => [ring[i * 2], ring[i * 2 + 1]])
+  const c = [0, 1].map((k) => outer.reduce((a, p) => a + p[k], 0) / outer.length)
+  if (H >= 30 && !onPlinth(c)) towers.push(...boxOf(outer, H))
 }
 
 // The map: RGBA, row 0 at the north edge.
@@ -242,5 +257,6 @@ const bin = new Float32Array(towers.flat())
 await writeFile(out('context.bin'), Buffer.from(bin.buffer))
 const meta = { box: { x0, x1, z0, z1 }, towers: towers.length, buildings: raw.length, onModel, medianHeight: median, tookMedian: medianCount, tookLocalMedian: localCount, ...(surveyed && { surveyed }) }
 if (CITY === 'tokyo') meta.streets = await tokyoStreets()
-await writeFile(out('context.json'), JSON.stringify(meta, null, CITY === 'tokyo' ? 0 : 1))
-console.log(`${CITY}: context ${N}x${N} (${((x1 - x0) / N).toFixed(1)} x ${((z1 - z0) / N).toFixed(1)} m a texel), ${(pngBuf.length / 1e6).toFixed(1)} MB; ${raw.length} buildings, ${onModel} on the plinth left out, ${surveyed ? `${surveyed} heights from ${CITY === 'mecca' ? 'DSM residuals' : 'PLATEAU matcher'}, ` : ''}${localCount} without a mapped height took their 1 km cell's median and ${medianCount} the box's, ${median.toFixed(1)} m; ${towers.length} boxes of 30 m and more (${(bin.byteLength / 1e3).toFixed(0)} kB); ${((waterTexels / (N * N)) * 100).toFixed(0)}% water`)
+if (lands) meta.streets = await hongKongStreets()
+await writeFile(out('context.json'), JSON.stringify(meta, null, meta.streets ? 0 : 1))
+console.log(`${CITY}: context ${N}x${N} (${((x1 - x0) / N).toFixed(1)} x ${((z1 - z0) / N).toFixed(1)} m a texel), ${(pngBuf.length / 1e6).toFixed(1)} MB; ${raw.length} buildings, ${onModel} on the plinth left out, ${surveyed ? `${surveyed} heights from ${lands ? 'the Building layer' : CITY === 'mecca' ? 'DSM residuals' : 'PLATEAU matcher'}, ` : ''}${localCount} without a mapped height took their 1 km cell's median and ${medianCount} the box's, ${median.toFixed(1)} m; ${towers.length} boxes of 30 m and more (${(bin.byteLength / 1e3).toFixed(0)} kB); ${((waterTexels / (N * N)) * 100).toFixed(0)}% water`)

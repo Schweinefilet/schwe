@@ -1,11 +1,10 @@
 // Sydney's surfaces: the harbour city's facades, its sandstone and bush, and the harbour itself
 // (docs/sydney/rendering-research.md). The landmarks are geometry: opera.js, harbourBridge.js.
-import { FLEET } from './fleet.js'
+import { FLEET, wakes } from './fleet.js'
 import { LAND_GLSL, LIGHTS } from './cityLight.js'
 import { SHELL_NIGHT } from './opera.js'
 
-const N = FLEET.length
-const list = (key) => `float[${N}](${FLEET.map((b) => b[key].toFixed(1)).join(',')})`
+const list = (fleet, key) => `float[${fleet.length}](${fleet.map((b) => b[key].toFixed(1)).join(',')})`
 
 // ---------------------------------------------------------------------------------------------------
 // Light after dark
@@ -56,6 +55,74 @@ const wet = /* glsl */ `
     totalEmissiveRadiance += uNight*uWetness*(1.-uSnow)*(1.-max(green,trees))*lamps*(0.03+0.42*broken*broken);
   }
 `
+
+// The harbour. Wind lanes hundreds of metres long set how ruffled each stretch is; three scales of chop
+// ride on the shared wave train, each leaving the picture as it drops below a pixel. `fleet`: whose wakes cross it; `swell`:
+// what a city adds to the slopes, or puts in place of the wave train; `arms`: how bright a wake's two arms are.
+export const harbourWaves = (fleet, { swell = '', arms = '0.7', shoal = 'vec3(0.017,0.062,0.064)', mottle = ['vec3(0.8,0.84,1.02)', 'vec3(1.12,1.12,1.02)'] } = {}) => /* glsl */ `
+    if (water>0.1) {
+      vec2 q = vModel.xz;
+      float foot = length(fwidth(q));
+      vec2 across = vec2(-uWind.y,uWind.x);
+      vec2 run = vec2(dot(q,uWind),dot(q,across))-vec2(uTime*0.55,0.);
+      float gust = min(1.,uWindSpeed/9.);
+      float lanes = vnoise(run*vec2(0.0035,0.013)+2.*vnoise(q*0.0045))*0.62+vnoise(run*vec2(0.011,0.027)+7.)*0.38;
+      float ruffled = smoothstep(0.28,0.72,lanes);
+      vec2 tilt = vec2(0.);
+      float folded = 0.;
+      for(int i=0;i<3;i++) {
+        float f = i==0?0.17:i==1?0.43:1.05;
+        float keep = 1.-smoothstep(CHOP_CUT,foot*f);
+        vec2 s = run*f*vec2(1.35,0.8)-uTime*vec2(0.34,0.05)*float(i+1);
+        tilt += keep*(vec2(vnoise(s),vnoise(s.yx*1.13+19.+float(i)*5.))-0.5);
+        folded += 1.-keep;
+      }
+      tilt *= (0.05+0.085*gust)*(0.45+0.95*ruffled);${swell}
+      // Rain: rings too small to see one by one, a fast fine stipple close to.
+      float ring = vnoise(q*2.6+uTime*vec2(2.3,-1.7))-0.5;
+      tilt += uWetness*ring*0.12*(1.-smoothstep(0.2,0.8,foot*2.6));
+      wvn = normalize(wvn+vec3(tilt.x*uWind.x+tilt.y*across.x,0.,tilt.x*uWind.y+tilt.y*across.y));
+      // Clear harbour over sand and weed: greener towards the shore, deep blue-green in the channel.
+      float shoal = onTop*(1.-smoothstep(0.82,1.,textureLod(uGround,clamp(plinthUv,0.,1.),4.).g));
+      float depthMottle = vnoise(q/210.+3.);
+      waterC *= mix(${mottle[0]},${mottle[1]},smoothstep(0.2,0.8,depthMottle));
+      waterC = mix(waterC,${shoal},0.45*shoal);
+      waterC *= mix(0.86,1.14,ruffled);
+      // Seen low, the sea turns mostly the faces that lean to the lens: on average by the slopes' variance over the
+      // sight line's slope (Cox and Munk 1954). Those mirror the sky higher up, where it is darker and bluer, and mirror
+      // less of it.
+      vec3 look = normalize(cameraPosition-vWorld);
+      wvn = normalize(wvn+vec3(look.x,0.,look.z)*(0.001+0.0017*min(uWindSpeed,8.))*(0.8+0.4*ruffled)/max(look.y,0.09));
+      waveRough *= mix(0.84,1.04,ruffled)*(0.85+0.12*folded)+0.3*uWetness;
+      // The seawall's foot: wet, dark stone and no open sky.
+      waterC *= mix(0.5,1.,smoothstep(0.55,0.98,groundMap.g));
+      const float HALF[${fleet.length}] = ${list(fleet, 'half')};
+      const float BEAM[${fleet.length}] = ${list(fleet, 'beam')};
+      for(int i=0;i<${fleet.length};i++) {
+        vec4 boat = uWakes[i];
+        float way = length(boat.zw);
+        if(way<0.02) continue;
+        vec2 rel = q-boat.xy;
+        vec2 dir = boat.zw/way;
+        float back = -dot(rel,dir);
+        float side = abs(dot(rel,vec2(-dir.y,dir.x)));
+        if(back<-HALF[i] || back>HALF[i]*9.+60. || side>HALF[i]*2.6+22.) continue;
+        float b = BEAM[i], aft = back-HALF[i];
+        float reach = HALF[i]*2.2+24.;
+        // Churned water straight behind, and the bow wave's two arms opening at a narrow angle.
+        float churn = exp(-pow(side/(b*0.9+0.035*max(aft,0.)),2.))*smoothstep(-2.,3.,aft)*exp(-max(aft,0.)/reach);
+        float arm = back+HALF[i]*0.8;
+        float gap = abs(side-b*0.8-0.2*max(arm,0.));
+        float arms = exp(-gap/(0.5+0.011*max(arm,0.)))*smoothstep(0.,6.,arm)*exp(-max(arm,0.)/(reach*1.15));
+        float froth = 0.35+0.9*vnoise(q*1.1+dir*uTime)*vnoise(q*0.37);
+        float foam = way*froth*(churn*0.85+arms*${arms});
+        waterC = mix(waterC,vec3(0.6,0.66,0.67),clamp(foam,0.,0.8));
+        waveRough += 0.3*foam;
+      }
+    }`
+
+// The water line at the half-covered texel, one pixel wide, instead of four metres of blur.
+export const SHORELINE = 'float shoreline(float g){float w=clamp(fwidth(g)*0.8,0.015,0.5);return smoothstep(0.5-w,0.5+w,g);}'
 
 export const SYDNEY = {
   light,
@@ -162,7 +229,7 @@ export const SYDNEY = {
     }
   `,
   ground: /* glsl */ `
-    uniform vec4 uWakes[${N}];
+    uniform vec4 uWakes[${FLEET.length}];
     vec3 shoreN; // the land's own slope
     // Grey asphalt and concrete in town; the warm granite setts of the quays where it lies open.
     vec3 palPaving(float open,float grain){return mix(vec3(0.085,0.084,0.083),vec3(0.285,0.255,0.222),smoothstep(0.45,0.98,open))*(0.86+grain*0.26);}
@@ -175,8 +242,7 @@ export const SYDNEY = {
     const float CTX_NIGHT = 0.87;
     const vec3 WATER_BODY = vec3(0.013,0.050,0.060);
     float palFetchWind(float speed){return min(speed,8.);}
-    // The water line at the half-covered texel, one pixel wide, instead of four metres of blur.
-    float shoreline(float g){float w=clamp(fwidth(g)*0.8,0.015,0.5);return smoothstep(0.5-w,0.5+w,g);}
+    ${SHORELINE}
     void palLand(inout vec3 c,inout float r,vec2 p,float open,float soft,float wet) {
       vec2 uv = (p-uOrigin.xz+uHalf)/(2.*uHalf);
       float road = smoothstep(0.39,0.61,texture2D(uGround,uv).b)*onTop;
@@ -190,68 +256,6 @@ export const SYDNEY = {
       c = mix(c,vec3(0.34,0.295,0.235)*(0.85+0.3*vnoise(p/2.3)),coping*0.85);
     }
   `,
-  // The harbour. Wind lanes hundreds of metres long set how ruffled each stretch is; three scales of chop
-  // ride on the shared wave train, each leaving the picture as it drops below a pixel.
-  waves: /* glsl */ `
-    if (water>0.1) {
-      vec2 q = vModel.xz;
-      float foot = length(fwidth(q));
-      vec2 across = vec2(-uWind.y,uWind.x);
-      vec2 run = vec2(dot(q,uWind),dot(q,across))-vec2(uTime*0.55,0.);
-      float gust = min(1.,uWindSpeed/9.);
-      float lanes = vnoise(run*vec2(0.0035,0.013)+2.*vnoise(q*0.0045))*0.62+vnoise(run*vec2(0.011,0.027)+7.)*0.38;
-      float ruffled = smoothstep(0.28,0.72,lanes);
-      vec2 tilt = vec2(0.);
-      float folded = 0.;
-      for(int i=0;i<3;i++) {
-        float f = i==0?0.17:i==1?0.43:1.05;
-        float keep = 1.-smoothstep(CHOP_CUT,foot*f);
-        vec2 s = run*f*vec2(1.35,0.8)-uTime*vec2(0.34,0.05)*float(i+1);
-        tilt += keep*(vec2(vnoise(s),vnoise(s.yx*1.13+19.+float(i)*5.))-0.5);
-        folded += 1.-keep;
-      }
-      tilt *= (0.05+0.085*gust)*(0.45+0.95*ruffled);
-      // Rain: rings too small to see one by one, a fast fine stipple close to.
-      float ring = vnoise(q*2.6+uTime*vec2(2.3,-1.7))-0.5;
-      tilt += uWetness*ring*0.12*(1.-smoothstep(0.2,0.8,foot*2.6));
-      wvn = normalize(wvn+vec3(tilt.x*uWind.x+tilt.y*across.x,0.,tilt.x*uWind.y+tilt.y*across.y));
-      // Clear harbour over sand and weed: greener towards the shore, deep blue-green in the channel.
-      float shoal = onTop*(1.-smoothstep(0.82,1.,textureLod(uGround,clamp(plinthUv,0.,1.),4.).g));
-      float depthMottle = vnoise(q/210.+3.);
-      waterC *= mix(vec3(0.8,0.84,1.02),vec3(1.12,1.12,1.02),smoothstep(0.2,0.8,depthMottle));
-      waterC = mix(waterC,vec3(0.017,0.062,0.064),0.45*shoal);
-      waterC *= mix(0.86,1.14,ruffled);
-      // Seen low, the sea turns mostly the faces that lean to the lens: on average by the slopes' variance over the
-      // sight line's slope (Cox and Munk 1954). Those mirror the sky higher up, where it is darker and bluer, and mirror
-      // less of it.
-      vec3 look = normalize(cameraPosition-vWorld);
-      wvn = normalize(wvn+vec3(look.x,0.,look.z)*(0.001+0.0017*min(uWindSpeed,8.))*(0.8+0.4*ruffled)/max(look.y,0.09));
-      waveRough *= mix(0.84,1.04,ruffled)*(0.85+0.12*folded)+0.3*uWetness;
-      // The seawall's foot: wet, dark stone and no open sky.
-      waterC *= mix(0.5,1.,smoothstep(0.55,0.98,groundMap.g));
-      const float HALF[${N}] = ${list('half')};
-      const float BEAM[${N}] = ${list('beam')};
-      for(int i=0;i<${N};i++) {
-        vec4 boat = uWakes[i];
-        float way = length(boat.zw);
-        if(way<0.02) continue;
-        vec2 rel = q-boat.xy;
-        vec2 dir = boat.zw/way;
-        float back = -dot(rel,dir);
-        float side = abs(dot(rel,vec2(-dir.y,dir.x)));
-        if(back<-HALF[i] || back>HALF[i]*9.+60. || side>HALF[i]*2.6+22.) continue;
-        float b = BEAM[i], aft = back-HALF[i];
-        float reach = HALF[i]*2.2+24.;
-        // Churned water straight behind, and the bow wave's two arms opening at a narrow angle.
-        float churn = exp(-pow(side/(b*0.9+0.035*max(aft,0.)),2.))*smoothstep(-2.,3.,aft)*exp(-max(aft,0.)/reach);
-        float arm = back+HALF[i]*0.8;
-        float gap = abs(side-b*0.8-0.2*max(arm,0.));
-        float arms = exp(-gap/(0.5+0.011*max(arm,0.)))*smoothstep(0.,6.,arm)*exp(-max(arm,0.)/(reach*1.15));
-        float froth = 0.35+0.9*vnoise(q*1.1+dir*uTime)*vnoise(q*0.37);
-        float foam = way*froth*(churn*0.85+arms*0.7);
-        waterC = mix(waterC,vec3(0.6,0.66,0.67),clamp(foam,0.,0.8));
-        waveRough += 0.3*foam;
-      }
-    }`,
-  reflection: '',
+  waves: harbourWaves(FLEET),
+  wakes,
 }

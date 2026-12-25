@@ -1,4 +1,5 @@
 import { harbourLife } from './harbour.js'
+import { ferryLife } from './harbourCraft.js'
 import { hotelBays } from './abraj.js'
 import { precinct, massing } from './precinct.js'
 import { opera } from './opera.js'
@@ -26,7 +27,7 @@ export function roofField(mesh, city) {
   const indices = mesh.geometry.index.array
   const e = mesh.matrixWorld.elements
   // (Mecca's heights in metres: its roofs stand from 100 m below the court to 600 above it.)
-  const metres = city === 'mecca'
+  const metres = LIGHTS[city]?.roof === 1
   const pixels = metres ? new Float32Array(SIZE * SIZE).fill(-1e4) : new Uint8Array(SIZE * SIZE)
   const fittings = []
   const diagonals = new Map()
@@ -336,6 +337,51 @@ export function metreField(roofs, height, { solids = [], halls = [] } = {}) {
   return out
 }
 
+// Hong Kong's landmarks have sloping roofs, curved shells and stepped tops, which roofField's flat triangles miss. Raises the field
+// to each upward face at the cell's middle. Left out: masts, trusses and the wheel, thinner than a cell; and the block that
+// bridges the government offices' door, which would close it (a height field has no openings).
+export function raiseLandmarks(mesh, roofs) {
+  const { position, top } = mesh.geometry.attributes
+  const ix = mesh.geometry.index.array
+  const e = mesh.matrixWorld.elements
+  const at = (i) => [position.getX(i) * e[0] + e[12], position.getY(i) * e[5] + e[13], position.getZ(i) * e[10] + e[14]]
+  const cell = (u) => Math.floor(u / CELL + SIZE / 2)
+  for (let k = 0; k < ix.length; k += 3) {
+    const l = top.getY(ix[k]) & 31
+    if (!l || l === 14 || l === 15 || l === 19) continue
+    const a = at(ix[k]), b = at(ix[k + 1]), c = at(ix[k + 2])
+    const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])
+    if (Math.abs(area) < 1e-2) continue
+    const mx = (a[0] + b[0] + c[0]) / 3 + 14, mz = (a[2] + b[2] + c[2]) / 3 - 812
+    if (l === 9 && Math.abs(mx * 0.963 + mz * 0.269) < 24) continue
+    for (let j = cell(Math.min(a[2], b[2], c[2])); j <= cell(Math.max(a[2], b[2], c[2])); j++)
+      for (let i = cell(Math.min(a[0], b[0], c[0])); i <= cell(Math.max(a[0], b[0], c[0])); i++) {
+        if (i < 0 || j < 0 || i >= SIZE || j >= SIZE) continue
+        const x = (i + 0.5 - SIZE / 2) * CELL - a[0], z = (j + 0.5 - SIZE / 2) * CELL - a[2]
+        const s = (x * (c[2] - a[2]) - (c[0] - a[0]) * z) / area
+        const t = ((b[0] - a[0]) * z - x * (b[2] - a[2])) / area
+        if (s < 0 || t < 0 || s + t > 1) continue
+        const p = j * SIZE + i
+        roofs[p] = Math.max(roofs[p], a[1] + s * (b[1] - a[1]) + t * (c[1] - a[1]))
+      }
+  }
+}
+
+// Hong Kong's hills hold tens of thousands of crowns and its lens never turns from the island. What stands outside its widest
+// window, drift included, or behind a ridge is not drawn. (190, -1130) and 300 m are where the lens hangs (camera.js).
+export function harbourSees(height) {
+  const eye = [190, 300, -1130]
+  return (x, y, z) => {
+    const dx = x - eye[0], dz = z - eye[2]
+    if (Math.abs(Math.atan2(dx, dz) + 0.16) > 0.87) return false
+    for (let k = 9; k < 40; k++) {
+      const t = k / 40
+      if (height(eye[0] + dx * t, eye[2] + dz * t) > eye[1] + (y - eye[1]) * t + 6) return false
+    }
+    return true
+  }
+}
+
 export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {}, height = null) {
   let { texture, pixels, fittings, ridges } = roofField(mesh, city.id)
   const group = new THREE.Group()
@@ -351,8 +397,10 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     roof.computeVertexNormals()
     group.add(instances(roof, ridges))
   }
+  const seen = city.id === 'hong-kong' ? harbourSees(height) : null
+  if (seen) fittings = fittings.filter((p) => seen(p.x, p.y, p.z))
   group.add(instances(new THREE.BoxGeometry(), lite ? fittings.filter((p) => p.width > 5) : fittings))
-  const trees = canopy(cover, ground, city, lite)
+  let trees = canopy(cover, ground, city, lite)
   if (city.id === 'mecca') {
     const from = group.children.length
     precinct(group, lite)
@@ -362,6 +410,10 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     // The far shadow map draws them too: the tower's shadow is longer than the near one.
     tall.push(...group.children.slice(from))
     texture = metreField(pixels, height, massing(tall))
+  }
+  if (city.id === 'hong-kong') {
+    raiseLandmarks(mesh, pixels)
+    texture = metreField(pixels, height)
   }
   if (city.id === 'sydney') {
     const kit = workshop()
@@ -425,12 +477,13 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     banks.build(group)
   }
   if (height) for (const tree of trees) tree.y += height(tree.x, tree.z)
+  if (seen) trees = trees.filter((t) => seen(t.x, t.y + t.height / 2, t.z))
   const leaves = city.id !== 'new-york'
   if (leaves) {
     const count = trees.length
     for (let j = 0; j < count; ++j) {
       const t = trees[j]
-      if ((city.id === 'sydney' ? Math.hypot(t.x,t.z)>1400 : t.x > -800) || t.width < 7) continue
+      if ((city.id === 'sydney' ? Math.hypot(t.x,t.z)>1400 : seen ? t.z > 900 : t.x > -800) || t.width < 7) continue
       for (let i = 0; i < (lite ? 2 : 4); i++) {
         const a = t.angle + i * 1.57
         trees.push({
@@ -453,8 +506,12 @@ export function detailLayer(mesh, cover, ground, city, lite, towersBin, meta = {
     const z = -at[2] + Math.cos(bearing * Math.PI / 180) * distance
     trees.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
   }
+  // (On the hills a crown is a few pixels across: twenty faces do for it.)
+  const hill = seen ? trees.filter((t) => t.z > 900) : []
+  if (seen) trees = trees.filter((t) => t.z <= 900)
   group.add(instances(new THREE.IcosahedronGeometry(0.5, lite ? 0 : 1), trees, leaves))
-  const update = city.id === 'sydney' ? harbourLife(group) : null
+  if (hill.length) group.add(instances(new THREE.IcosahedronGeometry(0.5, 0), hill, leaves))
+  const update = city.id === 'sydney' ? harbourLife(group) : city.id === 'hong-kong' ? ferryLife(group) : null
   if (isNear(city.id)) for (const { material } of group.children) sharedDetail(material, city, lite)
   return { group, tall, texture, update }
 }
