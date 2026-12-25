@@ -59,7 +59,7 @@ Dev-only query parameters (none work in a build):
     ?wx=rain|snow|fog|overcast|clear   stand in for the selected city's weather
     ?cam=bearing,elevation,distance,fov[,east,up,north[,near]]   try a view
     ?still                  stop the camera's drift
-    ?view=sun|sky|bounce|vis|shadow|albedo|gloss|emit|lamps   isolate light in any city but Mecca, including the near cities' details and trees
+    ?view=sun|sky|bounce|vis|shadow|albedo|gloss|emit|lamps   isolate light in any city, including its details and trees
 
 `?lite` and `?lite=0` force the phone or desktop version anywhere. `#london` selects a city. `?real=0`
 keeps the cities plaster in the studio; `?fx=-taa,-ssr` (any of aerial, ibl, pbr, ssr, taa, bloom, wet, shafts, clouds,
@@ -80,11 +80,12 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     src/city/tokyo.js        Tokyo classification, windows, shops and bridge lights
     src/city/sydney.js       Sydney classification, windows, quay and street lamps
     src/city/mecca.js        Mecca's windows, valley lamps and roads after dark
-    src/city/real/cityLight.js   every city but Mecca (`LIGHTS`): sky scale, exposure, the two shadow maps, the
+    src/city/real/cityLight.js   every city (`LIGHTS`): sky scale, exposure, the two shadow maps, the
                              volume of sky, bounce and lamp light (lighting.md in docs/new-york, london, paris,
-                             tokyo and sydney)
+                             tokyo, sydney and mecca)
     src/city/real/mecca.js   Mecca's facades, rock, roads and marble; precinct.js (the Kaaba, the mosque, the
-                             minarets) and abraj.js (Abraj Al Bait and the clock's dial)
+                             minarets), haram.js (the lamps as light), minarets.js (where the minarets stand) and abraj.js
+                             (Abraj Al Bait and the clock's dial)
     src/city/relief.js       Sydney's and Mecca's height grids, shared by the build, the ground, the trees and the tests
     src/city/real/sydney.js  Sydney's facades, ground and harbour water; opera.js (the shells and the shell
                              shader), harbourBridge.js, terrain.js, fleet.js (where the vessels go),
@@ -110,7 +111,7 @@ grade) turns photoreal techniques off and `?fx=+gtao` turns the trial GTAO on, a
     docs/                    rendering-research.md (techniques, sources, results), reference.md (the
                              photographs; files gitignored), assets.md (licences), shots/; paris/ and london/
                              the same for Paris and London, with lighting.md in each. tokyo/ has rendering-research.md, lighting.md and
-                             reference.md; so has sydney/
+                             reference.md; so have sydney/ and mecca/
 
 ## Rules
 

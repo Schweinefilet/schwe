@@ -141,3 +141,22 @@ ignored `review/mecca/ref/` and listed with their URLs in `review/mecca/ref/sour
 the clock tower, night photographs from the hotels to the north and east, the clock makers' and suppliers' elevations, and
 the Ahmed Mater photographs of the city's development. Wherever these disagree with a dimension above, the dimension
 is from a published figure and the photograph was used only for appearance.
+
+The [lighting study](lighting.md) refers to these by number, which is also the file name in `review/mecca/ref/` and the line in `sources`. What each
+shows is described from the picture. Their hours are not published, and most have had their contrast raised.
+
+| Number | Picture | Address | Used for |
+| --- | --- | --- | --- |
+| 1 | Night, from the clock tower side | [www.alyaum.com](https://www.alyaum.com/uploads/images/2025/03/15/2534645.jpeg) | Roofs with pools of light, a dark valley |
+| 4 | Twilight, from the north | [portalcdn.spa.gov.sa](https://portalcdn.spa.gov.sa/backend/original/202503/FB1E0Cz9XdJnvJrbbbXetsegqFwe6KVQu1G52aPL.jpg) | A lit court under a blue sky |
+| 7 | Night, from above | [www.newsroom.info](https://www.newsroom.info/UploadCache/libfiles/3/1/800x450o/452.jpg) | The court lighting its galleries; the green dial |
+| 8 | High sun, from above | [cdnuploads.aa.com.tr](https://cdnuploads.aa.com.tr/uploads/userFiles/40b5e6df-807a-4c96-8fee-5e91cbea23a3/2020/Nisan/Mescid-i-Nebevi.jpg) | Marble as the brightest thing; short shadows |
+| 9 | Day, from a hotel to the north | [static.srpcdigital.com](https://static.srpcdigital.com/2023-06/236216.jpeg) | Marble in sun and shade, skylights, hotel colours |
+| 10 | Day, with deep shade | [cnn-arabic-images.cnn.io](https://cnn-arabic-images.cnn.io/cloudinary/image/upload/w_1920%2Cc_scale%2Cq_auto/cnnarabic/2023/08/12/images/247126.jpg) | Shade between the hotels, dark skylights |
+| 14 | Late light, from above | [www.lifo.gr](https://www.lifo.gr/sites/default/files/styles/max_1920x1920/public/articles/2020-11-03/12mag-12mecca-t_ca5-superjumbo.jpg?itok=RCDY9Ce8) | Tones at a low sun |
+| 15 | Low sun in dust | [mecca.net](https://mecca.net/islam/mecca-video-player/media-folder/2/thumb/Helicopter%20over%20Mecca.jpg) | A tower that stays a pale shape |
+| 16 | Dusk in haze | [d1lfxha3ugu3d4.cloudfront.net](https://d1lfxha3ugu3d4.cloudfront.net/assets/system-images/made/assets/system-images/remote/https_d1lfxha3ugu3d4.cloudfront.net/exhibitions/images/2017_Ahmed_Mater_Mecca_Journeys_EL163.38_BF5P9496_2000w_600_412.jpg) | Form without shadows |
+| 17 | Sunset, sun behind the tower | [www.leeds.ac.uk](https://www.leeds.ac.uk/corporate/images/WEBMecca_sunsetShutterstock_1240266457.jpg) | Gold light and dark shade at a low sun |
+| 18 | Sunset, lamps lit | [www.alriyadh.com](https://www.alriyadh.com/media/article/2025/07/24/img/9701928463.jpg) | A clear sky above a darkening valley |
+
+None shows rain, snow or plain cloud. Wikimedia Commons was searched for those on 24 December 2026 and returned nothing usable.

@@ -18,7 +18,7 @@ const luma = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 const real = (file) => readFileSync(new URL('../src/city/real/' + file, import.meta.url), 'utf8')
 
 test('Tokyo is lit as a near city, from settings of its own, and keeps none of its old multipliers', () => {
-  assert.ok(isNear('tokyo') && !isNear('mecca'))
+  assert.ok(isNear('tokyo') && !isNear('new-york'))
   for (const key of ['centre', 'near', 'lamps', 'meter', 'haze', 'film', 'tower', 'halo']) assert.ok(light[key], key)
   const style = real('RealCity.jsx').split('\n').find((l) => l.trim().startsWith('tokyo: {'))
   assert.doesNotMatch(style, /exposure|dayExposure|skyglow/)
@@ -112,11 +112,11 @@ test('only Tokyo’s open sky reads the near city’s air, and its water is grey
   assert.match(real('atmosphere.js'), /dot\(bare \+ glow, weight\)/)
 })
 
-test('the clean winter azure needs a high sun, and stray light by day is for the two cities with a sky’s breadth of glare', () => {
+test('the clean winter azure needs a high sun, and stray light by day is for the three cities with a sky’s breadth of glare', () => {
   const glsl = real('horizon.js')
   const [, lo, hi] = glsl.match(/float high = uOpenSky \* \(1\.0-storm\) \* smoothstep\(([\d.]+),([\d.]+),uWeather\.z\)/).map(Number)
   assert.ok(at('11-22T06:55').alt < lo && at('06-20T19:50').alt < lo, 'golden hour and the June sunrise keep their own sky')
   assert.ok(at('11-22T03:00').alt > hi, 'noon has it in full')
   assert.ok(light.stray > 0 && light.stray < 0.01)
-  for (const [id, l] of Object.entries(LIGHTS)) if (!['tokyo', 'sydney'].includes(id)) assert.equal(l.stray, undefined, id)
+  for (const [id, l] of Object.entries(LIGHTS)) if (!['tokyo', 'sydney', 'mecca'].includes(id)) assert.equal(l.stray, undefined, id)
 })

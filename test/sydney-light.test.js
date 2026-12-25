@@ -96,6 +96,12 @@ test('the open sky’s settings leave Tokyo as it was, and only Sydney spins its
   assert.match(real('materials.js'), /LIGHTS\[id\]\.smear \? '#define SHADOW_SPIN uFrame/)
 })
 
+test('mirrored rays are given up only above everything that stands in Sydney, and in no other city', () => {
+  const { ceiling, near } = LIGHTS.sydney
+  assert.ok(ceiling > near.top && ceiling > 310, 'above the shadow map’s box and the tallest spire in the model, 310 m')
+  assert.deepEqual(Object.keys(LIGHTS).filter((id) => LIGHTS[id].ceiling), ['sydney'])
+})
+
 test('the views of single light terms are for development only', () => {
   assert.match(real('cityLight.js'), /const asked = import\.meta\.env\?\.DEV \?/)
 })

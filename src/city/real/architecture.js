@@ -90,7 +90,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
       // The shadow map draws each shell's far skin, a lid's thickness behind the lit one, so none shades itself.
       if (shell) Object.assign(m, { side: THREE.DoubleSide, shadowSide: THREE.BackSide })
       m.userData.sun = { value: 1 }
-      m.userData.landmark = landmark
+      m.userData.landmark = landmark || shape === 'dial'
       m.userData.surface = shell
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uNight = plasterUniforms.uNight
@@ -157,7 +157,7 @@ export function workshop({ tower = false, tokyo = false, plaster = false, landma
                 : ''
             }`,
           )
-        custom?.shade(shader, shape, plaster)
+        custom?.shade(shader, shape, plaster, m.userData.shared)
         if (shell) shellMaterial(shader, shell, plaster, m.userData.shared)
       }
       m.customProgramCacheKey = () => custom ? custom.key + shape + plaster : shell ? 'shell-' + shell + plaster : (tokyo ? 'tokyo-' + plaster + '-' + landmark : tower ? 'ironwork' : 'architecture')

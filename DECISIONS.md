@@ -872,3 +872,16 @@ their own columns on it. The multipliers these replace are gone, and the shells 
 
 The noon hue and the height of the evening glow are fitted to photographs. In fog the arch stays a pale shape, though at the reading's visibility it
 would be gone. At 1080p the waves are kept shallow so that they leave no dark grains; phones keep them steeper.
+
+## 2026-12-24 — Mecca takes the shared light, and the court and the clock light the valley
+
+The [lighting study](docs/mecca/lighting.md) has the causes, measurements, rejected attempts and limits. Mecca has an entry in `LIGHTS`, so all six
+cities now share one path. What the shared code still assumed (heights below 510 m, one size of tower halo, the amount of bloom, the
+colour of the pale horizon) is now a setting. The other five cities and the plaster studio are unchanged.
+
+The mosque, tower, hotels and rock had each been painted with light of their own. They now take the city's sun, shadow, sky and bounce. The
+lamps drawn on the arcades, masts, minarets and roads bake one map of the light under them, and the lit marble lights what stands round it. The
+clock's faces and crown are four green sources. The Kaaba went grey at noon because of bloom, not its cloth.
+
+The noon sky and the clock's halo in rain are fitted by eye, the halo without a photograph to check it against. In fog the tower stays a pale shape,
+though at the reading's visibility it would be gone.

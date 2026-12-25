@@ -2,6 +2,9 @@ import * as THREE from 'three'
 import { cityClock } from '../plaster.js'
 import { workshop } from './architecture.js'
 import { abraj, dial } from './abraj.js'
+import { minarets } from './minarets.js'
+
+export { minarets }
 
 const { PI, cos, sin } = Math
 const white = 0xeee7da,
@@ -12,7 +15,11 @@ const wash = [0.46, 0.425, 0.38],
   edge = [0.65, 0.56, 0.4],
   lamp = [3.7, 3.15, 2.45]
 const shadow = [0.05, 0.036, 0.022]
+// Lamplight from the hall below, seen between the slats of a roof light. (Negative: `detail` in mecca.js.)
+const LOUVRE = [-0.13, -0.1, -0.062]
 const extrude = (shape, depth = 1) => new THREE.ExtrudeGeometry(shape, { bevelEnabled: false, depth, curveSegments: 6 })
+// What of a piece's lamp is its own light, on the shared path (`detail` in mecca.js): the dial, and the hotels' windows.
+const OWN = { dial: '#define KIT_OWN 1.\n', hotel: '#define KIT_OWN 1.\n' }
 const custom = {
   key: 'mecca',
   shapes: {
@@ -40,37 +47,38 @@ const custom = {
     shaft: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 8),
     dome: () => new THREE.SphereGeometry(0.5, 12, 5, 0, PI * 2, 0, PI / 2),
   },
-  shade(shader, shape, plaster) {
+  shade(shader, shape, plaster, shared) {
     shader.uniforms.uHour = cityClock.mecca.uHour
     shader.vertexShader =
-      'varying vec3 vPiece, vSite;\n' +
+      'varying vec3 vUnit, vSite;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
-      vPiece = position;
+      vUnit = position;
       vSite = (instanceMatrix*vec4(position,1.)).xyz;
     `,
       )
     // Windows and stone joints are filtered away as the tower recedes.
     const surface = /* glsl */ `
+      ${shared ? '// The hall under a skylight, dark by day.\n      if(vLamp.r<0.) diffuseColor.rgb*=.3;' : ''}
       vec3 illumination=vLamp;
       vec3 faceN=inverseTransformDirection(normalize(vNormal),viewMatrix);
       float sideLight=.50+.32*abs(faceN.x)+.35*max(faceN.y,0.);
-      float pool=.85+.15*sin(vSite.x*.29)*sin(vSite.z*.38)*(1.-abs(faceN.y));
-      illumination*=mix(sideLight*pool,1.,smoothstep(.75,1.7,illumination.r));
+      float dapple=.85+.15*sin(vSite.x*.29)*sin(vSite.z*.38)*(1.-abs(faceN.y));
+      illumination*=mix(sideLight*dapple,1.,smoothstep(.75,1.7,illumination.r));
       ${
         !plaster && shape === 'shaft'
           ? `
         float courses=fract(vSite.y*1.25);
-        diffuseColor.rgb*=.86+.14*smoothstep(.0,.18,courses);
+        ${shared ? 'diffuseColor.rgb*=mix(.86+.14*smoothstep(.0,.18,courses),.987,smoothstep(.25,.7,fwidth(vSite.y*1.25)));' : 'diffuseColor.rgb*=.86+.14*smoothstep(.0,.18,courses);'}
       `
           : ''
       }
       ${
         shape === 'dial'
           ? `
-        vec3 dialColor=clockFace(vPiece.xy*2.,illumination);
+        vec3 dialColor=clockFace(vUnit.xy*2.,illumination);
         diffuseColor.rgb=${plaster ? 'mix(vec3(.72),dialColor,.15)' : 'dialColor'};
       `
           : ''
@@ -83,8 +91,14 @@ const custom = {
         vec2 opening=smoothstep(vec2(.12)-px*.5,vec2(.12)+px*.5,.5-abs(fract(q)-.5));
         float pane=opening.x*opening.y*(1.-abs(faceN.y));
         float room=fract(sin(dot(floor(q),vec2(7.73,48.39)))*4711.53);
+        ${shared ? `
+        // Fewer lit rooms than dark ones, fewer still late at night, some curtains drawn, and no two lamps alike.
+        float share=(.03+.11*uLit)*(.4+1.2*fract(sin(floor(q.y/3.)*78.2+floor(vSite.x/40.)*3.1)*43758.5));
+        float tone=fract(room*57.31);
+        float occupied=mix(step(1.-share,room)*(.35+1.1*tone),share*.9,smoothstep(.48,1.2,max(px.x,px.y)));
+        illumination=mix(vec3(.62,.36,.15),vec3(.62,.56,.47),step(.8,tone))*pane*occupied;` : `
         float occupied=mix(step(.67,room),.33,smoothstep(.48,1.2,max(px.x,px.y)));
-        illumination+=vec3(.59,.36,.155)*pane*occupied;
+        illumination+=vec3(.59,.36,.155)*pane*occupied;`}
         ${
           plaster
             ? ''
@@ -99,6 +113,7 @@ const custom = {
       ${
         shape === 'cloth' && !plaster
           ? `
+        ${shared ? '// Black silk, darker than any glass or shade in the picture.\n        diffuseColor.rgb*=.5;' : ''}
         diffuseColor.rgb*=.86+.18*sin(dot(vSite.xz,vec2(9.3,13.7))+.05*vSite.y);
         roughnessFactor=.91;
       `
@@ -113,6 +128,12 @@ const custom = {
         float cut=(1.-joint.x*joint.y)*(1.-smoothstep(.28,.8,length(fwidth(uv))));
         float block=fract(sin(dot(floor(uv),vec2(11.34,67.17)))*674.93);
         float paving=.96+.055*block-.105*cut;
+        ${shared ? `
+        // Years of dust and washing, and an expansion joint every fourth slab.
+        paving*=.88+.17*(.6*cNoise(vSite.xz/41.)+.4*cNoise(vSite.xz/8.3));
+        vec2 bay=vSite.xz/12.+.5, bw=fwidth(bay);
+        vec2 seam=smoothstep(vec2(.012),vec2(.012)+max(bw,vec2(.001)),abs(fract(bay)-.5));
+        paving*=1.-.16*(1.-seam.x*seam.y)*(1.-smoothstep(.1,.35,length(bw)))*max(faceN.y,0.);` : ''}
         diffuseColor.rgb*=paving;
         illumination*=paving;
       `
@@ -120,10 +141,12 @@ const custom = {
       }
     `
     shader.fragmentShader =
-      'varying vec3 vPiece, vSite; uniform float uHour;\n' +
+      'varying vec3 vUnit, vSite; uniform float uHour;\n' +
+      (shared ? 'uniform float uLit;\n#define KIT_LAMP illumination\n' + (OWN[shape] ?? '') : '') +
       (shape === 'dial' ? dial : '') +
       shader.fragmentShader
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + surface)
+        .replace('#include <lights_physical_fragment>', shared && shape === 'cloth' ? '#include <lights_physical_fragment>\nmaterial.specularColor *= .2;' : '#include <lights_physical_fragment>')
         .replace('lamp + diffuseColor.rgb', 'illumination + diffuseColor.rgb')
         .replace('vec3(0.76,0.82,0.91)', plaster ? 'vec3(.76,.82,.91)' : 'vec3(1.52,1.55,1.63)')
         .replace('uDirect * 0.25', shape === 'cloth' ? 'uDirect * .025' : 'uDirect * .23')
@@ -190,7 +213,7 @@ const inner = [
   [4, 74],
   [-40, 65],
 ]
-const court = [
+export const court = [
   [-98, 14],
   [-94, -25],
   [-83, -58],
@@ -248,16 +271,14 @@ const north = [
   [-193, -59],
 ]
 const points = (ring) => ring.map(([x, z]) => new THREE.Vector2(x, -z))
-function floor(kit, ring, hole, base, top, c, glow) {
+function floor(kit, ring, hole, base, top, c, glow, hall = false) {
   const s = new THREE.Shape(points(ring))
   if (hole) s.holes.push(new THREE.Path(points(hole)))
-  kit.solid(
-    extrude(s, top - base)
-      .rotateX(-PI / 2)
-      .translate(0, base, 0),
-    c,
-    glow,
-  )
+  const slab = extrude(s, top - base)
+    .rotateX(-PI / 2)
+    .translate(0, base, 0)
+  slab.userData.hall = hall
+  kit.solid(slab, c, glow)
 }
 function edges(ring, draw) {
   ring.forEach(([x, z], i) => {
@@ -295,21 +316,6 @@ function arcades({ box }, ring, y, height, pitch, depth, lite, old = false) {
     part(length / 2, 0, height + 0.25, length, 0.18, depth + 1.65, white, edge)
   })
 }
-export const minarets = [
-  [-53, 149],
-  [-17, 156],
-  [108, 97],
-  [47, -157],
-  [12, -164],
-  [-157, -53],
-  [-164, -18],
-  [-227, 121],
-  [-208, 150],
-  [-355, -122, 139],
-  [-228, -296, 139],
-  [-185, -324, 139],
-  [25, -374, 139],
-]
 // The drawing is 98 units to the crescent's tip. The older minarets are published at 89 m, the King
 // Abdullah expansion's at 139 m (Arab News and Wikipedia's infobox; neither says where they measure to).
 function minaret({ box }, x, z, h = 89) {
@@ -380,12 +386,32 @@ function minaret({ box }, x, z, h = 89) {
   }
 }
 
+// The mosque's halls, the hotels, the tower and the Kaaba as plain masses for the height field, which knows only the city's
+// mesh. The galleries round the court stay open, and slender things are left to the shadow map.
+export function massing(meshes) {
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), e = new THREE.Euler()
+  const solids = [], halls = []
+  for (const mesh of meshes) {
+    if (mesh.geometry.userData.hall) halls.push(mesh.geometry)
+    const shape = /^mecca(box|hotel|cloth|drum|dome)/.exec(mesh.material.customProgramCacheKey())?.[1]
+    if (!shape) continue
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m)
+      m.decompose(p, q, s)
+      e.setFromQuaternion(q, 'YXZ')
+      if (Math.min(s.x, s.z) < 9 || Math.abs(e.x) > 1e-3 || p.y + s.y / 2 < 6) continue
+      solids.push({ x: p.x, z: p.z, w: s.x, d: s.z, a: -e.y, top: p.y + s.y / 2 })
+    }
+  }
+  return { solids, halls }
+}
+
 export function precinct(group, lite, plaster = false) {
   const kit = workshop({ custom, plaster })
   const { box } = kit
   kaaba(kit)
   const recess = court.map(([x, z]) => [x * 1.124, z * 1.124])
-  floor(kit, outer, recess, -1, 21, 0xc4b8a6, [0.13, 0.113, 0.093])
+  floor(kit, outer, recess, -1, 21, 0xc4b8a6, [0.13, 0.113, 0.093], true)
   floor(kit, outer, court, 20.9, 21.55, white, wash)
   floor(kit, recess, court, 10, 10.66, white, wash)
   floor(kit, court, inner, 8.6, 9.08, white, wash)
@@ -397,7 +423,7 @@ export function precinct(group, lite, plaster = false) {
     [masa, 30],
     [north, 36],
   ]) {
-    floor(kit, ring, null, -3, h, pale, [0.15, 0.14, 0.12])
+    floor(kit, ring, null, -3, h, pale, [0.15, 0.14, 0.12], true)
     floor(kit, ring, null, h, h + 0.7, white, wash)
     arcades(kit, ring, 0, h - 1, 13, 3, lite)
   }
@@ -449,7 +475,7 @@ export function precinct(group, lite, plaster = false) {
       box(x + cos(a) * i * 8, 20, z + sin(a) * i * 8, 7.6, 11, 17.7, white, a, edge, 'arch')
     }
   }
-  terraces(kit, lite)
+  terraces(kit, lite, plaster)
   for (const args of minarets) minaret(kit, ...args)
   abraj(kit, lite)
   kit.build(group)
@@ -457,7 +483,7 @@ export function precinct(group, lite, plaster = false) {
 
 // Skylights over the newer halls, service curbs, perimeter cornices and
 // screened vents. Roof details follow the plan, stopping short of the court.
-function terraces({ box }, lite) {
+function terraces({ box }, lite, plaster) {
   const rim = [0.34, 0.26, 0.18]
   for (const [ring, y] of [
     [outer, 21.55],
@@ -486,7 +512,7 @@ function terraces({ box }, lite) {
     tile(0, 0, 0.63, w + 1.8, d + 1.8, 1.55, pale, wash)
     tile(0, 0, 1.49, w + 0.8, d + 0.8, 0.4, umber, rim)
     // The opening itself: shaded stone a storey down, under a single run of louvres.
-    tile(0, 0, 1.81, w, d, 0.3, 0x6b5f53, [0.07, 0.058, 0.045])
+    tile(0, 0, 1.81, w, d, 0.3, 0x6b5f53, plaster ? [0.07, 0.058, 0.045] : LOUVRE)
     for (let i = -w / 2; i <= w / 2; i += lite ? 3.2 : 1.6) tile(i, 0, 2.02, 0.42, d, 0.3, white, wash)
   }
   for (let j = 0; j < 7; j++) {

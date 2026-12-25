@@ -94,8 +94,6 @@ Noon's middle and highlights moved toward 0-0, and its shade moved away: the dar
 At golden hour the ratio tripled. **At noon it fell, away from the photograph.** The shade here is mostly the glass in the shells' mouths, which
 now mirrors a real sky and the sunlit podium. A camera's curve also deepens the photographs, so their ratios are too high.
 
-RATIOS
-
 **The harbour,** median sRGB near the lens and in mid-channel.
 
 | | Photograph | Before | After |
@@ -143,11 +141,26 @@ at the model's boundary was seen.
 | Night, after | 504 | 0.3 | 36 |
 | Night, after, no vessels or cars | 507 | 0.2 | 38 |
 
-TIMING
+**Speed.** Headed Chrome's median frame at 1920 x 1080 on an Apple M5, plugged in and cool, two alternating pairs for each row. New York at noon,
+the control, stayed between 12.9 and 13.0 ms. The phone version draws at 1686 x 948.
 
-**The rest of the site.** REGRESSIONS
+| | Before | After | Phone version, before | after |
+| --- | --- | --- | --- | --- |
+| Noon | 13.6, 13.7 | 12.9, 12.9 | 7.9, 7.9 | 8.2, 8.2 |
+| Golden hour | 14.2, 14.2 | 13.1, 13.1 | 7.9, 8.0 | 8.2, 8.2 |
+| Night | 15.8, 15.9 | 14.4, 14.4 | 8.1, 8.1 | 8.5, 8.5 |
+| Rain | 13.6, 13.6 | 11.8, 11.8 | 7.8, 7.8 | 7.6, 7.6 |
+| Night rain | 16.7, 16.6 | 14.8, 14.8 | 8.4, 8.4 | 8.7, 8.6 |
 
-`npm test` runs 97 tests, seven of them new. `npm run build` and the browser checks in scripts/smoke.mjs pass.
+Night first measured 15.2 ms and night rain 15.5, over the limit of 15. Two changes that leave every capture as it was brought them under: a
+mirrored ray is given up once it is higher than the tallest spire (`ceiling`), and the sun's glitter is not worked out without a sun. Night rain
+has 0.2 ms to spare.
+
+**The rest of the site.** New York, London, Paris, Tokyo and Mecca at noon, golden hour, night and rain, and the plaster Sydney at noon, golden
+hour, night and rain: 27 scenes at 1920 x 1080, two baseline runs and one of this work. In 26 every pixel is the same in all three. The
+plaster Sydney in rain has random drops: its mean difference is 0.48 of 255 against the baseline, and 0.73 between the two baseline runs.
+
+`npm test` runs 98 tests, eight of them new. `npm run build` and the browser checks in scripts/smoke.mjs pass.
 
 ## Tried and removed
 
